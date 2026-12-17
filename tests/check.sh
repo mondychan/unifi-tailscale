@@ -22,7 +22,20 @@ for bad in 1.2.3/24 1.2.3.4.24 1.2.3.256/24 01.2.3.4/24 1.2.3.4/00 1.2.3.4/33 0.
     reject network "$bad"
 done
 [ "$(architecture mips 7f454c460101)" = mipsle ]
-reject architecture mips 7f454c460102
+[ "$(architecture mips 7f454c460102)" = mips ]
+[ "$(architecture armv7l 7f454c460101)" = arm ]
+[ "$(architecture aarch64 7f454c460201)" = arm64 ]
+reject architecture armv7l 7f454c460102
+reject architecture aarch64 7f454c460101
+reject architecture mipsel 7f454c460102
+for a in mipsle mips arm arm64; do
+    select_package "$a"
+    [ "$TS" = "$R/tailscale_1.106.6_$a/tailscale" ]
+    [ "$TD" = "$R/tailscale_1.106.6_$a/tailscaled" ]
+done
+reject select_package unknown
+# shellcheck disable=SC2329
+detect_package() { select_package arm; }
 reject architecture arm 7f454c460101
 reject architecture mips 7f454c460201
 ip() { echo "inet 192.168.82.33/24 brd 192.168.82.255"; }
@@ -115,5 +128,51 @@ reject strip_job "$tmp/partial"
     bridge_ip=10.0.0.3/24
     run_service
     [ -z "$(cat "$tmp/observed")" ]
+)
+reject main --set
+reject main --set --accept-dns=on
+reject main --install --accept-routes=false --accept-routes=true
+reject main --remove --accept-dns=true
+(
+    dns=false routes=false
+    S=$tmp/settings
+    mkdir "$S"
+    parse_preferences
+    choose_preferences <<EOF
+
+
+EOF
+    [ "$dns:$routes" = false:false ]
+    choose_preferences <<EOF
+y
+n
+EOF
+    [ "$dns:$routes" = true:false ]
+    save_preferences
+    parse_preferences --accept-routes=true
+    choose_preferences <<EOF
+
+EOF
+    [ "$dns:$routes" = true:true ]
+    parse_preferences --accept-routes=true --accept-dns=false
+    choose_preferences </dev/null
+    [ "$dns:$routes" = false:true ]
+    # shellcheck disable=SC2329
+    owned() { return 0; }
+    # shellcheck disable=SC2329
+    binaries() { return 0; }
+    # shellcheck disable=SC2329
+    cli() {
+        case $1 in
+            set) echo "$*" > "$tmp/args" ;;
+            debug) printf '%s\n' '"CorpDNS": true,' '"RouteAll": false,' ;;
+        esac
+    }
+    parse_preferences --accept-dns=true
+    set_preferences
+    [ "$(cat "$tmp/args")" = "set --accept-dns=true" ]
+    [ "$(cat "$S/preferences")" = true:false ]
+    echo invalid > "$S/preferences"
+    reject load_preferences
 )
 echo PASS

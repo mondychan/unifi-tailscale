@@ -27,7 +27,7 @@ The cfg partition is 1 MiB, shared with firmware configuration and backup data. 
 | PoE cycle 2 | 13:21:01 | a28ffc93 | Online by 166 s |
 | PoE cycle 3 | 13:25:56 | 23eb6dae | Online by 163 s |
 
-Each successful Tailscale trial used an existing signed-in profile. Checks included the stable node ID and IP, a Tailscale ping, an authenticated SSH session on port 2222 reporting the new boot ID, advertised and approved subnet, a Tailscale ICMP ping to the LAN gateway, ordinary LAN SSH, and UniFi connected status. The client already had another VPN route to this LAN, so the subnet check explicitly used the Tailscale stack. First browser enrollment was outside these tests.
+Each reboot trial used an existing signed-in profile. Checks included the stable node ID and IP, a Tailscale ping, an authenticated SSH session on port 2222 reporting the new boot ID, advertised and approved subnet, a Tailscale ICMP ping to the LAN gateway, ordinary LAN SSH, and UniFi connected status. The client already had another VPN route to this LAN, so the subnet check explicitly used the Tailscale stack.
 
 A controlled daemon termination on the first trial produced a new PID and retained the original loopback SSH listener. Repeating startup enablement on the integrated installer skipped the flash write. No controller reprovision, firmware upgrade or factory reset was performed. Ordinary controller reconnection provides no guarantee of survival after a new provision.
 
@@ -50,3 +50,17 @@ Removal verified the active archive, deleted the managed directories and restore
 The operator cycled PoE three times. On each boot the first LAN observations found no running daemon. The AP subsequently restored the same node ID, IP and approved route. SSH over the tailnet reported the same new boot ID as LAN SSH each time. WireGuard ICMP replies from the LAN gateway took 79, 90 and 83 ms respectively. The observer only queried status and connectivity. It never started services during these tests. Times are upper bounds from sampled kernel uptime.
 
 All three boots used the same service SHA-256, `000d1b8d4ea877d03feb5ca35218e40d9021167dd815c6b39b112cf74016e29f`. These results cover one AP and one network with its controller reachable. Controller absence, reprovisioning, firmware upgrades and an unrelated remote LAN remain unverified.
+
+## Separate first-time enrollment test
+
+The operator installed the published script from GitHub on a U6-Lite running BZ.6.7.63 after removing the device from the tailnet. Browser login and manual device approval succeeded with Tailscale 1.106.6. The AP received an IPv4 address without an auth key, advertised the selected subnet and started the loopback SSH listener. The installer reported startup disabled. Enabling persistence is a separate action. The earlier PoE tests used a previously enrolled identity.
+
+## CPU compatibility checks for 1.2.0-lab
+
+The U6 LR (BZ.6.7.63) selected ARM64. Both the U6 Enterprise and U6 Mesh (BZ.8.8.16) selected 32-bit ARMv7. Each downloaded the matching official archive, verified the archive and executable hashes, and started a userspace daemon with a temporary state directory. The CLI read `NeedsLogin` over the socket. The test verified the extra Dropbear process and loopback bind, then removed the temporary installation before enrollment. LAN SSH remained available. These tests did not cover tailnet access, subnet forwarding or persistence on ARM.
+
+Both AC models (BZ.6.8.2) reported big-endian MIPS. Their 62,788 KiB tmpfs cannot hold the two 1.106.6 executables together (about 74 MiB), even before allowing for the archive. The installer refused the download. Both verified binaries ran their version commands separately on each AC model. Each executable was removed before transferring the next. The U6-Lite selected MIPSLE and verified its existing binaries. No new firmware startup tests were run for this release.
+
+## DNS and route preferences
+
+Temporary unauthenticated daemons on the U6 LR and U6 Mesh accepted all four DNS and route combinations. The CLI reported the expected CorpDNS and RouteAll values in each case. The active U6-Lite reported both disabled. Its settings were left unchanged. These tests verified preference handling only. DNS resolution, accepted route traffic and persistence of newly enabled preferences after reboot remain untested.

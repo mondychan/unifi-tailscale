@@ -1,5 +1,5 @@
 #!/bin/sh
-# UniFi U6-Lite / BusyBox ash. No boot hooks or firmware writes.
+# UniFi APs / BusyBox ash. Optional flash-backed startup only on U6-Lite.
 set -u
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -7,16 +7,12 @@ export PATH
 R=/tmp/unifi-tailscale
 S=/etc/persistent/tailscale
 L=/tmp/unifi-tailscale-installer.lock
-PKG=tailscale_1.106.6_mipsle
-BIN=$R/$PKG
-TS=$BIN/tailscale
-TD=$BIN/tailscaled
 SOCK=$R/tailscaled.sock
 DB=/usr/sbin/dropbear
 KEY=/var/run/dropbear_rsa_host_key
 ADDR=127.0.0.1:2222
 MARK=unifi-tailscale-v1
-HASH=36b447847894dd056c958ed95401f1a2783221f88fee87ad94e3f26f1bebad33
+
 
 say() { printf '%s\n' "$*"; }
 die() { say "Error: $*" >&2; exit 1; }
@@ -30,7 +26,12 @@ usage() {
 sh unifi-tailscale.sh [option]
   (no option)      Confirm installation, then choose access mode
   --install        Skip installation confirmation, still choose mode
-  --enable-startup Save startup on BZ.6.7.63 (writes flash, prompts first)
+  --install [--accept-dns=true|false] [--accept-routes=true|false]
+                    Set Tailscale preferences. Omitted flags prompt.
+  --set [--accept-dns=true|false] [--accept-routes=true|false]
+                    Change specified preferences only on a running node
+  --check          Report CPU build and space for installation
+  --enable-startup Save startup on U6-Lite BZ.6.7.63 (writes flash, prompts first)
   --status         Show managed processes, IP and advertised routes
   --remove         Delete managed state and runtime, then offer reboot
   --remove --yes   Delete without prompts and REBOOT automatically
@@ -44,8 +45,52 @@ EOF
 architecture() {
     case "$1:$2" in
         mips:7f454c460101|mipsel:7f454c460101|mipsle:7f454c460101) say mipsle ;;
+        mips:7f454c460102) say mips ;;
+        armv7l:7f454c460101) say arm ;;
+        aarch64:7f454c460201) say arm64 ;;
         *) return 1 ;;
     esac
+}
+
+# SHA-256 pins for the archive, CLI and daemon. Never guess from uname alone.
+select_package() {
+    case "$1" in
+        mipsle)
+            size=36721476
+            HASH=36b447847894dd056c958ed95401f1a2783221f88fee87ad94e3f26f1bebad33
+            cli_hash=ab9a8e195e96b4c06a94aec8af1fdc1fbb2cdba23fc5b96469ce761bfaa2eaa6
+            daemon_hash=5f152c68e01ec2b2a27f1a1e22b38b618000270ffb00a4e5e6aa42f33bc8c4f1 ;;
+        mips)
+            size=37085780
+            HASH=7bb61c6c4d02474f1ab94d7fdb419917243c4c1c70c2b5f2b213803a45f75324
+            cli_hash=2ae7f13a9a5c828c167d7b0f36d2c2dea66a0cbbd4b241f9f39715586dafe561
+            daemon_hash=b15f78142c49570768fdb6d1585d5ece85de0752e4b6d2a2d1389b5e8712185f ;;
+        arm)
+            size=37522513
+            HASH=ea9d0c86cc5018233ad4a0669e0ddda5de9b38c97d86782ff59cbfee04d620fc
+            cli_hash=30f2c5c9e33c469e4de7e3dd0f4ef0950aab498790979f9937525d5562fd0675
+            daemon_hash=70626890384a076347c6c1ad503d6445f0d9343989216f2773a26e897d7ade71 ;;
+        arm64)
+            size=38461748
+            HASH=76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28
+            cli_hash=d260234fea46a964294aa893207d5b1ad8c38e04f5a025a70487ffc3ad53967b
+            daemon_hash=f0e9465e0ecf2fdc7a2761de795f2038f71c713042f070fc2051dde86f562174 ;;
+        *) return 1 ;;
+    esac
+    PKG=tailscale_1.106.6_$1
+    BIN=$R/$PKG
+    TS=$BIN/tailscale
+    TD=$BIN/tailscaled
+}
+detect_package() {
+    machine=$(uname -m) || die "Cannot detect CPU"
+    elf=$(hexdump -n 6 -e '6/1 "%02x"' /bin/busybox) || die "Cannot read ELF header"
+    arch=$(architecture "$machine" "$elf") || die "Unsupported CPU or ELF format: $machine $elf"
+    select_package "$arch" || die "Unsupported release"
+}
+startup_supported() {
+    [ "$arch" = mipsle ] && [ "$(cat /etc/version)" = BZ.6.7.63 ] &&
+        grep -q 'U6-Lite' /proc/cpuinfo
 }
 
 # One canonical decimal IPv4 address/prefix. Never advertise a default route.
@@ -94,6 +139,78 @@ choose() {
     confirm "Advertise $route to your tailnet?" || { say Cancelled; exit 0; }
 }
 
+parse_preferences() {
+    dns_arg='' routes_arg=''
+    for flag do
+        case "$flag" in
+            --accept-dns=true|--accept-dns=false)
+                [ -z "$dns_arg" ] || die "Duplicate DNS flag"
+                dns_arg=${flag#*=} ;;
+            --accept-routes=true|--accept-routes=false)
+                [ -z "$routes_arg" ] || die "Duplicate routes flag"
+                routes_arg=${flag#*=} ;;
+            *) die "Expected --accept-dns=true|false or --accept-routes=true|false" ;;
+        esac
+    done
+}
+
+load_preferences() {
+    dns=false routes=false
+    if [ -f "$S/preferences" ]; then
+        pair=$(cat "$S/preferences") || die "Cannot read preferences"
+        case "$pair" in
+            true:true|true:false|false:true|false:false)
+                dns=${pair%:*} routes=${pair#*:} ;;
+            *) die "Invalid saved preferences" ;;
+        esac
+    fi
+}
+save_preferences() {
+    say "$dns:$routes" > "$S/preferences.tmp" || die "Cannot save preferences"
+    mv "$S/preferences.tmp" "$S/preferences" || die "Cannot replace preferences"
+}
+prompt_preference() {
+    ask "$1 [y/n, Enter keeps $2]"
+    case "$answer" in
+        y|Y|yes|true) value=true ;;
+        n|N|no|false) value=false ;;
+        '') value=$2 ;;
+        *) die "Please answer y or n" ;;
+    esac
+}
+choose_preferences() {
+    load_preferences
+    if [ -z "$dns_arg" ]; then
+        prompt_preference "Accept DNS settings from Tailscale?" "$dns"
+        dns=$value
+    else dns=$dns_arg; fi
+    if [ -z "$routes_arg" ]; then
+        prompt_preference "Accept subnet routes advertised by other tailnet nodes?" "$routes"
+        routes=$value
+    else routes=$routes_arg; fi
+    say "Tailscale preferences: accept-dns=$dns accept-routes=$routes"
+}
+read_preferences() {
+    prefs=$(cli debug prefs) || return 1
+    dns=$(say "$prefs" | awk '$1=="\"CorpDNS\":" {sub(/,$/,"",$2); print $2}')
+    routes=$(say "$prefs" | awk '$1=="\"RouteAll\":" {sub(/,$/,"",$2); print $2}')
+    case "$dns:$routes" in
+        true:true|true:false|false:true|false:false) say "Tailscale preferences: accept-dns=$dns accept-routes=$routes" ;;
+        *) return 1 ;;
+    esac
+}
+set_preferences() {
+    owned daemon "$TD" || die "Managed daemon offline"
+    binaries || die "Invalid binaries"
+    set --
+    if [ -n "$dns_arg" ]; then set -- "$@" "--accept-dns=$dns_arg"; fi
+    if [ -n "$routes_arg" ]; then set -- "$@" "--accept-routes=$routes_arg"; fi
+    cli set "$@" || die "Cannot apply preferences"
+    read_preferences || die "Cannot verify preferences"
+    save_preferences
+    if [ -f "$BOOT" ]; then say "Run --enable-startup again to update flash."; fi
+}
+
 exists() { [ -e "$1" ] || [ -L "$1" ]; }
 check_dir() {
     exists "$1" || return 0
@@ -115,16 +232,19 @@ verify() {
 }
 binaries() {
     [ ! -L "$BIN" ] && [ -x "$TS" ] && [ -x "$TD" ] &&
-    verify ab9a8e195e96b4c06a94aec8af1fdc1fbb2cdba23fc5b96469ce761bfaa2eaa6 "$TS" &&
-    verify 5f152c68e01ec2b2a27f1a1e22b38b618000270ffb00a4e5e6aa42f33bc8c4f1 "$TD"
+    verify "$cli_hash" "$TS" &&
+    verify "$daemon_hash" "$TD"
 }
-download() {
+check_space() {
     free=$(df -k /tmp | awk 'END {print $(NF-2)}')
     case $free in ''|*[!0-9]*) die "Cannot determine /tmp space" ;; esac
     [ "$free" -ge 117000 ] || die "Need 117000 KiB free in /tmp, found $free"
+}
+download() {
+    check_space
     say "Downloading $PKG.tgz"
     curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 \
-        --max-time 240 --retry 2 --max-filesize 36721476 \
+        --max-time 240 --retry 2 --max-filesize "$size" \
         -o "$R/package" "https://pkgs.tailscale.com/stable/$PKG.tgz" || die "Download failed"
     verify "$HASH" "$R/package" || die "Archive SHA-256 mismatch"
     tar -xzf "$R/package" -C "$R" "$PKG/tailscale" "$PKG/tailscaled" || die "Extraction failed"
@@ -228,8 +348,7 @@ strip_job() {
 }
 
 prepare_save() {
-    [ "$(cat /etc/version)" = BZ.6.7.63 ] || die "Unsupported firmware"
-    grep -q 'U6-Lite' /proc/cpuinfo ||
+    startup_supported ||
         die "Persistent startup requires U6-Lite BZ.6.7.63"
     for util in crontab cfgmtd cmp sort mktemp cp timeout; do
         command -v "$util" >/dev/null || die "Missing $util"
@@ -257,7 +376,7 @@ verify_save() {
     cfgmtd -r -p "$work/read" -f "$work/read/cfg" >/dev/null 2>&1 || return 1
     cmp "$work/new/cfg" "$work/read/cfg" || return 1
     if [ -d "$stage" ]; then
-        for item in .owner service.sh tailscaled.state route policy; do
+        for item in .owner service.sh tailscaled.state route policy preferences; do
             cmp "$stage/$item" "$work/read/persistent/tailscale/$item" || return 1
         done
     else
@@ -303,8 +422,10 @@ enable_service() {
         has_line "$entry" "$work/base" || die "Expected UniFi schedule missing"
     done
     make_dir "$stage"
+    read_preferences || die "Cannot verify preferences"
+    save_preferences
     cp "$0" "$stage/service.sh" || die "Cannot stage script"
-    cp "$S/route" "$S/policy" "$S/tailscaled.state" "$stage/" ||
+    cp "$S/route" "$S/policy" "$S/preferences" "$S/tailscaled.state" "$stage/" ||
         die "Cannot stage startup"
     {
         say "$JOB.cmd=$COMMAND"
@@ -315,6 +436,7 @@ enable_service() {
     mv "$work/sorted" "$work/new/cfg" || die "Cannot sort"
     if cmp -s "$work/orig/cfg" "$work/new/cfg" &&
        cmp -s "$stage/service.sh" "$work/orig/persistent/tailscale/service.sh" &&
+       cmp -s "$stage/preferences" "$work/orig/persistent/tailscale/preferences" &&
        cmp -s "$stage/policy" "$work/orig/persistent/tailscale/policy" &&
        cmp -s "$stage/route" "$work/orig/persistent/tailscale/route" &&
        cmp -s "$stage/tailscaled.state" "$work/orig/persistent/tailscale/tailscaled.state"; then
@@ -333,6 +455,7 @@ run_service() {
     [ "$0" = "$BOOT" ] && [ -s "$S/tailscaled.state" ] || die "Missing startup data"
     if owned daemon "$TD" && owned ssh "$DB" && listener && [ -S "$SOCK" ]; then return 0; fi
     ip route | grep -q '^default ' || return 1
+    load_preferences
     route=$(cat "$S/route") || die "Missing route"
     if [ -n "$route" ]; then
         [ "$(network "$route")" = "$route" ] || die "Invalid saved network"
@@ -357,7 +480,7 @@ status() {
     cli status || return 1
     ipv4=$(cli ip -4) || return 1
     say "Tailscale IPv4 $ipv4"
-    prefs=$(cli debug prefs) || return 1
+    read_preferences || return 1
     say "$prefs" | awk '
         /"AdvertiseRoutes":/ {show=1;found=1}
         show {print; if (/null|]/) exit}
@@ -368,12 +491,11 @@ install() {
     for cmd in hexdump sha256sum curl tar df nohup netstat ip; do
         command -v "$cmd" >/dev/null || die "Missing $cmd"
     done
-    architecture "$(uname -m)" "$(hexdump -n 6 -e '6/1 "%02x"' /bin/busybox)" >/dev/null ||
-        die "Requires MIPS32 little endian"
     [ -d /etc/persistent ] && [ ! -L /etc/persistent ] || die "Unsafe persistent storage"
     [ -x "$DB" ] && [ -s "$KEY" ] || die "Missing Dropbear or RSA host key"
     if [ "$mode" != --service ]; then
         choose
+        choose_preferences
     fi
     if ! owned daemon "$TD"; then
         ! pidof tailscaled >/dev/null || die "Another tailscaled is running"
@@ -425,10 +547,10 @@ install() {
     # Bare up preserves non-default preferences only for a known profile.
     if [ "$first_login" = yes ] || cli status --json | grep -q '"BackendState": *"NeedsLogin"'; then
         [ "$mode" != --service ] || die "Interactive login required"
-        cli up --accept-dns=false --accept-routes=false --advertise-routes="$route" ||
+        cli up --accept-dns="$dns" --accept-routes="$routes" --advertise-routes="$route" ||
             die "Tailscale login failed"
     else
-        cli set --accept-dns=false --accept-routes=false --advertise-routes="$route" ||
+        cli set --accept-dns="$dns" --accept-routes="$routes" --advertise-routes="$route" ||
             die "Cannot apply Tailscale preferences"
         if [ "$mode" = --service ]; then
             timeout -t 90 "$TS" --socket="$SOCK" up || die "Connection failed"
@@ -442,9 +564,14 @@ install() {
     [ -z "$route" ] || say "Check route approval in your Tailscale admin console."
     say "SSH via Tailscale: ssh -p 2222 admin@$ipv4"
     if [ "$mode" != --service ]; then
+        save_preferences
         say "$policy" > "$S/policy" || die "Cannot save mode"
         say "$route" > "$S/route" || die "Could not record route"
-        say "Run --enable-startup to save these settings for reboot."
+        if startup_supported; then
+            say "Run --enable-startup to save these settings for reboot."
+        else
+            say "Temporary installation. Re-run after reboot. Startup is untested on this model."
+        fi
     fi
 }
 
@@ -486,23 +613,40 @@ remove_installation() {
 }
 
 main() {
-    yes=no work=
+    yes=no work='' dns_arg='' routes_arg=''
+    case ${1:-} in
+        --install|--set)
+            mode=$1
+            shift
+            if [ "$mode" = --set ] && [ "$#" -eq 0 ]; then die "Specify a preference"; fi
+            parse_preferences "$@" ;;
+        *)
     case $# in
         0) mode=interactive ;;
         1) case $1 in
             --help) usage; return ;;
-            --version) say "unifi-tailscale 1.1.0-lab"; return ;;
-            --install|--status|--remove|--enable-startup|--service) mode=$1 ;;
+            --version) say "unifi-tailscale 1.2.0-lab"; return ;;
+            --check|--status|--remove|--enable-startup|--service) mode=$1 ;;
             *) die "Invalid argument. See --help" ;;
            esac ;;
         2) [ "$1" = --remove ] && [ "$2" = --yes ] || die "Invalid combination"
            mode=--remove; yes=yes ;;
         *) die "Too many arguments" ;;
+    esac ;;
     esac
     [ "$(id -u)" = 0 ] || die "Run as root"
     for cmd in grep stat awk readlink tr pidof cat rm sleep rmdir; do
         command -v "$cmd" >/dev/null || die "Missing $cmd"
     done
+    detect_package
+    if [ "$mode" = --check ]; then
+        say "CPU $machine, Tailscale package $PKG"
+        if startup_supported; then say "Startup supported"; else say "Startup disabled for this firmware or CPU"; fi
+        check_dir "$R"
+        if exists "$R"; then binaries || die "Invalid installed binaries"; say "Installed binaries verified"
+        else check_space; say "Enough /tmp space for download"; fi
+        return
+    fi
     rollback=no new_r=no new_s=no new_td=no new_db=no
     mkdir "$L" || die "Installer lock unavailable"
     trap cleanup EXIT
@@ -515,8 +659,9 @@ main() {
     case $mode in
         --remove) remove_installation ;;
         --status) status ;;
+        --set) set_preferences ;;
         --enable-startup) enable_service ;;
-        --service) run_service >/dev/null 2>&1 ;;
+        --service) startup_supported || die "Unsupported startup platform"; run_service >/dev/null 2>&1 ;;
         interactive) confirm "Install or update Tailscale?" || return 0; install ;;
         --install) install ;;
     esac
