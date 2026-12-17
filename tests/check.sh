@@ -38,6 +38,12 @@ reject select_package unknown
 detect_package() { select_package arm; }
 reject architecture arm 7f454c460101
 reject architecture mips 7f454c460201
+startup_platform_supported BZ.6.7.63 mipsle U6-Lite
+startup_platform_supported BZ.8.8.16 arm U6-Enterprise
+startup_platform_supported BZ.8.8.16 arm U6-Mesh
+reject startup_platform_supported BZ.8.8.16 arm U6-Lite
+reject startup_platform_supported BZ.6.7.63 arm U6-Enterprise
+reject startup_platform_supported BZ.8.8.16 arm64 U6-Enterprise
 (
     timeout() {
         if [ "$1" = 1 ]; then return 0; fi

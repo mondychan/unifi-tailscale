@@ -31,7 +31,7 @@ sh unifi-tailscale.sh [option]
   --set [--accept-dns=true|false] [--accept-routes=true|false]
                     Change specified preferences only on a running node
   --check          Report CPU build and space for installation
-  --enable-startup Save startup on U6-Lite BZ.6.7.63 (writes flash, prompts first)
+  --enable-startup Save startup on verified models (writes flash, prompts first)
   --status         Show managed processes, IP and advertised routes
   --remove         Delete managed state and runtime, then offer reboot
   --remove --yes   Delete without prompts and REBOOT automatically
@@ -88,9 +88,17 @@ detect_package() {
     arch=$(architecture "$machine" "$elf") || die "Unsupported CPU or ELF format: $machine $elf"
     select_package "$arch" || die "Unsupported release"
 }
+startup_platform_supported() {
+    case "$1:$2:$3" in
+        BZ.6.7.63:mipsle:U6-Lite|BZ.8.8.16:arm:U6-Enterprise|BZ.8.8.16:arm:U6-Mesh)
+            return 0 ;;
+        *) return 1 ;;
+    esac
+}
 startup_supported() {
-    [ "$arch" = mipsle ] && [ "$(cat /etc/version)" = BZ.6.7.63 ] &&
-        grep -q 'U6-Lite' /proc/cpuinfo
+    startup_version=$(cat /etc/version 2>/dev/null) || return 1
+    startup_board=$(sed -n 's/^board.name=//p' /etc/board.info 2>/dev/null) || return 1
+    startup_platform_supported "$startup_version" "$arch" "$startup_board"
 }
 
 # One canonical decimal IPv4 address/prefix. Never advertise a default route.
@@ -636,7 +644,7 @@ main() {
         0) mode=interactive ;;
         1) case $1 in
             --help) usage; return ;;
-            --version) say "unifi-tailscale 1.2.0-lab"; return ;;
+            --version) say "unifi-tailscale 1.3.0"; return ;;
             --check|--status|--remove|--enable-startup|--service) mode=$1 ;;
             *) die "Invalid argument. See --help" ;;
            esac ;;

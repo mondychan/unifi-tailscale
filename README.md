@@ -56,15 +56,15 @@ sh "$f" --remove --yes
 
 ## Automatic startup
 
-On the tested U6-Lite, BZ.6.7.63, save startup after the first login.
+On a tested U6-Lite, U6 Enterprise or U6 Mesh, save startup after the first login.
 
 ```sh
 sh "$f" --enable-startup
 ```
 
-Confirm the configuration save. The AP then restores Tailscale after software reboots and PoE power cycles. Startup can take several minutes while networking, time and HTTPS become available.
+Confirm the configuration save. The AP restores Tailscale after software reboots. Startup can take several minutes while networking, time and HTTPS become available. PoE power-cycle recovery was verified on the U6-Lite only.
 
-Startup persistence is supported only on the tested U6-Lite firmware. Keep a configuration backup and local recovery access.
+Startup persistence is tested on U6-Lite BZ.6.7.63 and U6 Enterprise and U6 Mesh BZ.8.8.16. It uses UniFi's saved schedule and writes the node identity to configuration flash. Keep a configuration backup and LAN recovery access.
 
 ## Tested CPU variants
 
@@ -72,11 +72,11 @@ Startup persistence is supported only on the tested U6-Lite firmware. Keep a con
 |---|---|---|---|
 | U6-Lite | BZ.6.7.63 | MIPSLE | Full install, browser login, subnet routing and startup |
 | U6 LR | BZ.6.7.63 | ARM64 | Browser enrollment, Tailscale connection and SSH listener tested. Temporary install only |
-| U6 Enterprise | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale connection and SSH listener tested. Lab-only startup test passed three software reboots |
-| U6 Mesh | BZ.8.8.16 | ARMv7 | Install tested. Browser approval pending |
+| U6 Enterprise | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
+| U6 Mesh | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
 | UAP-AC-Lite, UAP-AC-Mesh | BZ.6.8.2 | Big-endian MIPS | RAM-backed `/tmp` is too small |
 
-Startup through the published installer is enabled only on the tested U6-Lite firmware. Enterprise startup was tested separately with a lab-only build and has not been enabled in the published installer. U6 Mesh browser approval is pending. Startup has not been tested on big-endian MIPS.
+Startup through the installer is enabled only for the three exact model and firmware combinations listed above. Other ARM and big-endian MIPS models remain temporary installs.
 
 ## Important limits
 
