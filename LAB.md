@@ -69,11 +69,11 @@ The U6+ path requires 72 MiB free in `/tmp` and 88 MiB available RAM. It downloa
 
 The compact binaries passed both pinned hashes and version commands. A clean installation completed browser enrollment and manual approval. It received a Tailscale IPv4 address in AP-only mode, with DNS and accepted routes disabled. `tailscale ping`, TCP/2222, and SSH through the tailnet all passed. LAN SSH on port 22 remained functional. Status showed the same address and no advertised route.
 
-The two binaries used 49,136 KiB. With the daemon connected, `/tmp` had 64,968 KiB free and the AP had 37,204 KiB `MemAvailable` out of 230,092 KiB, with no swap. The daemon RSS was 38,472 KiB. This proves the install fits and works for a live session. Memory under sustained load, reboot recovery and startup remain untested. Startup is disabled on this model. The temporary enrollment-link capture was deleted after approval.
+The two binaries used 49,136 KiB. With the daemon connected, `/tmp` had 64,968 KiB free and the AP had 37,204 KiB `MemAvailable` out of 230,092 KiB, with no swap. The daemon RSS was 38,472 KiB. This proves the install fits and works for a live session. Memory under sustained load and startup remain untested. The temporary enrollment-link capture was deleted after approval.
 
-## U6+ software reboot persistence check
+## U6+ software reboot trial on the suspect lab unit
 
-The AP was software-rebooted once after recording and privately backing up `/etc/persistent/tailscale/` and `/tmp/system.cfg`. The boot ID changed. After reboot, `/etc/persistent/tailscale/` and `/tmp/unifi-tailscale/` were absent, and the Tailscale device was offline. The daemon and loopback SSH listener did not restart. LAN SSH on port 22 worked. The AP returned on the same `br0` address, and `/tmp/system.cfg` retained the same SHA-256 as before reboot. This test confirms loss of the custom Tailscale state directory on this firmware and model. The private backup remains outside the repository for rollback.
+The operator reports that this particular U6+ is defective and suspects a memory problem. We have not diagnosed the fault. Before one software reboot, `/etc/persistent/tailscale/` and `/tmp/system.cfg` were recorded and privately backed up. After reboot, the Tailscale directory and `/tmp/unifi-tailscale/` were absent, and this AP was offline in the tailnet. LAN SSH still worked, the `br0` address was unchanged, and `/tmp/system.cfg` retained its previous SHA-256. This is an observation about the suspect lab unit only. It does not establish reboot behavior for healthy U6+ devices. The private backup remains outside the repository for rollback.
 
 ## DNS and route preferences
 
