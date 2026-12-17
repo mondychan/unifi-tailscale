@@ -30,13 +30,14 @@ usage() {
 sh unifi-tailscale.sh [option]
   (no option)      Confirm installation, then choose access mode
   --install        Skip installation confirmation, still choose mode
+  --enable-startup Save startup on BZ.6.7.63 (writes flash, prompts first)
   --status         Show managed processes, IP and advertised routes
   --remove         Delete managed state and runtime, then offer reboot
   --remove --yes   Delete without prompts and REBOOT automatically
   --version        Print installer version
   --help           Show help
 Modes: 1 AP only, 2 advertise br0, 3 enter an IPv4 network.
-Advertising requires confirmation. Run again after every reboot.
+Advertising requires confirmation. Enable startup explicitly after installing.
 EOF
 }
 
@@ -74,6 +75,7 @@ bridge() {
 }
 
 choose() {
+    policy=explicit
     route=
     addr=$(bridge 2>/dev/null) || addr=
     lan=$(network "$addr") || lan=
@@ -83,7 +85,7 @@ choose() {
     ask "Mode [1]"
     case $answer in
         ''|1) return ;;
-        2) [ -n "$lan" ] || die "Need exactly one br0 IPv4 address"; route=$lan ;;
+        2) [ -n "$lan" ] || die "Need exactly one br0 IPv4 address"; route=$lan; policy=bridge ;;
         3) ask "IPv4 network/prefix"
            route=$(network "$answer") || die "Invalid IPv4 CIDR (prefix 1-32)"
            [ "$answer" = "$route" ] || die "Use network address $route" ;;
@@ -185,11 +187,165 @@ cleanup() {
             rc=1
         fi
     fi
+    case ${work:-} in /tmp/uts-save.??????) rm -rf "$work" || rc=1 ;; esac
     rmdir "$L" || rc=1
     exit "$rc"
 }
 
+# On BZ.6.7.63 the existing admin schedule is generated from system.cfg.
+# Keep all flash operations out of the scheduled process.
+BOOT="$S/service.sh"
+JOB="cron.1.job.2"
+COMMAND="/bin/sh $BOOT --service"
+LINE="* * * * * $COMMAND"
+has_line() { awk -v line="$1" '$0==line {ok=1} END {exit !ok}' "$2"; }
+service_status() {
+    if [ -f "$BOOT" ]; then
+        say "Startup script installed"
+        if has_line "$LINE" /etc/crontabs/admin && pidof crond >/dev/null; then
+            say "UniFi scheduler active"
+        else
+            say "Schedule inactive. Check provisioning or pending reboot."
+        fi
+    else
+        say "Startup disabled"
+    fi
+}
+
+# Only change our exact three records. Never overwrite a controller job.
+strip_job() {
+    awk -v key="$JOB." -v cmd="$COMMAND" '
+        index($0,key)==1 {
+            if ($0==key "cmd=" cmd) c++
+            else if ($0==key "schedule=* * * * *") t++
+            else if ($0==key "status=enabled") e++
+            else bad=1
+            next
+        }
+        { if (index($0,cmd)) bad=1; print }
+        END { if (bad || ((c+t+e)>0 && (c!=1 || t!=1 || e!=1))) exit 1 }
+    ' "$1"
+}
+
+prepare_save() {
+    [ "$(cat /etc/version)" = BZ.6.7.63 ] || die "Unsupported firmware"
+    grep -q 'U6-Lite' /proc/cpuinfo ||
+        die "Persistent startup requires U6-Lite BZ.6.7.63"
+    for util in crontab cfgmtd cmp sort mktemp cp timeout; do
+        command -v "$util" >/dev/null || die "Missing $util"
+    done
+    work=$(mktemp -d /tmp/uts-save.XXXXXX) || die "Cannot stage config"
+    mkdir "$work/orig" "$work/new" "$work/read" || die "Cannot stage archive"
+    cfgmtd -r -p "$work/orig" -f "$work/orig/cfg" >/dev/null 2>&1 || die "Cannot read saved config"
+    strip_job "$work/orig/cfg" > "$work/base" || die "Saved job conflict"
+    strip_job /tmp/system.cfg > "$work/live" ||
+        die "Schedule conflict. Preserve the existing UniFi job."
+    cmp "$work/base" "$work/live" || die "Live and saved configuration differ"
+    strip_job /tmp/running.cfg > "$work/running" || die "Running job conflict"
+    cmp "$work/base" "$work/running" || die "Provisioning in progress"
+    cp -a "$work/orig/persistent" "$work/new/" || die "Cannot copy saved data"
+    stage=$work/new/persistent/tailscale
+    check_dir "$stage"
+    if exists "$stage"; then
+        [ -f "$stage/service.sh" ] || die "Unrecognized stored data"
+        rm -rf "$stage" || die "Cannot stage deletion"
+    fi
+    cp "$work/base" "$work/new/cfg" || die "Cannot stage configuration"
+}
+
+verify_save() {
+    cfgmtd -r -p "$work/read" -f "$work/read/cfg" >/dev/null 2>&1 || return 1
+    cmp "$work/new/cfg" "$work/read/cfg" || return 1
+    if [ -d "$stage" ]; then
+        for item in .owner service.sh tailscaled.state route policy; do
+            cmp "$stage/$item" "$work/read/persistent/tailscale/$item" || return 1
+        done
+    else
+        ! exists "$work/read/persistent/tailscale"
+    fi
+}
+sync_schedule() {
+    for cfg in /tmp/system.cfg /tmp/running.cfg; do
+        [ -f "$cfg" ] && [ ! -L "$cfg" ] || die "Unexpected config path"
+        strip_job "$cfg" > "$work/current" || die "Schedule changed"
+        cmp "$work/base" "$work/current" || die "Controller changed $cfg"
+        if ! cmp -s "$cfg" "$work/new/cfg"; then
+            cp -p "$cfg" "$work/updated" || die "Cannot stage $cfg"
+            cat "$work/new/cfg" > "$work/updated" || die "Cannot prepare $cfg"
+            mv "$work/updated" "$cfg" || die "Cannot update $cfg"
+        fi
+    done
+}
+
+commit_save() {
+    strip_job /tmp/system.cfg > "$work/check" || die "Live job conflict"
+    cmp "$work/check" "$work/base" ||
+        die "Configuration changed during save"
+    trap '' HUP INT TERM
+    if cfgmtd -w -p "$work/new" -f "$work/new/cfg" && verify_save; then
+        sync_schedule
+        say "Saved UniFi configuration and verified readback"
+    else
+        cfgmtd -w -p "$work/orig" -f "$work/orig/cfg" || die "Restore failed. Keep LAN access and inspect before reboot"
+        die "Verification failed. Requested restoration of prior configuration"
+    fi
+    trap 'exit 1' HUP INT TERM
+}
+
+enable_service() {
+    owned daemon "$TD" || die "Daemon offline"
+    binaries || die "Run --install first"
+    [ -s "$S/tailscaled.state" ] || die "Missing identity"
+    cli ip -4 >/dev/null || die "Connect Tailscale first"
+    [ -f "$S/route" ] && [ -f "$S/policy" ] || die "Run --install to confirm routes"
+    prepare_save
+    for entry in cron.status=enabled cron.1.status=enabled cron.1.user=admin cron.1.job.1.status=enabled; do
+        has_line "$entry" "$work/base" || die "Expected UniFi schedule missing"
+    done
+    make_dir "$stage"
+    cp "$0" "$stage/service.sh" || die "Cannot stage script"
+    cp "$S/route" "$S/policy" "$S/tailscaled.state" "$stage/" ||
+        die "Cannot stage startup"
+    {
+        say "$JOB.cmd=$COMMAND"
+        say "$JOB.schedule=* * * * *"
+        say "$JOB.status=enabled"
+    } >> "$work/new/cfg" || die "Cannot stage job"
+    sort "$work/new/cfg" > "$work/sorted" || die "Cannot sort config"
+    mv "$work/sorted" "$work/new/cfg" || die "Cannot sort"
+    if cmp -s "$work/orig/cfg" "$work/new/cfg" &&
+       cmp -s "$stage/service.sh" "$work/orig/persistent/tailscale/service.sh" &&
+       cmp -s "$stage/policy" "$work/orig/persistent/tailscale/policy" &&
+       cmp -s "$stage/route" "$work/orig/persistent/tailscale/route" &&
+       cmp -s "$stage/tailscaled.state" "$work/orig/persistent/tailscale/tailscaled.state"; then
+        say "Startup already saved"
+    else
+        confirm "Write the approved route and node identity to UniFi configuration flash?" || return 0
+        commit_save
+    fi
+    cp "$stage/service.sh" "$S/service.tmp" || die "Cannot copy service"
+    mv "$S/service.tmp" "$BOOT" ||
+        die "Saved. Reboot required to load service."
+    say "Schedule takes effect on reboot"
+}
+
+run_service() {
+    [ "$0" = "$BOOT" ] && [ -s "$S/tailscaled.state" ] || die "Missing startup data"
+    if owned daemon "$TD" && owned ssh "$DB" && listener && [ -S "$SOCK" ]; then return 0; fi
+    ip route | grep -q '^default ' || return 1
+    route=$(cat "$S/route") || die "Missing route"
+    if [ -n "$route" ]; then
+        [ "$(network "$route")" = "$route" ] || die "Invalid saved network"
+        policy=$(cat "$S/policy") || die "Missing policy"
+        if [ "$policy" = bridge ]; then
+            [ "$(network "$(bridge)")" = "$route" ] || route=
+        fi
+    fi
+    install
+}
+
 status() {
+    service_status
     if owned ssh "$DB" && listener; then say "SSH $ADDR (PID $pid)"
     else say "Managed SSH $ADDR inactive"; fi
     if ! owned daemon "$TD"; then
@@ -216,7 +372,9 @@ install() {
         die "Requires MIPS32 little endian"
     [ -d /etc/persistent ] && [ ! -L /etc/persistent ] || die "Unsafe persistent storage"
     [ -x "$DB" ] && [ -s "$KEY" ] || die "Missing Dropbear or RSA host key"
-    choose
+    if [ "$mode" != --service ]; then
+        choose
+    fi
     if ! owned daemon "$TD"; then
         ! pidof tailscaled >/dev/null || die "Another tailscaled is running"
     fi
@@ -266,19 +424,28 @@ install() {
     listener || die "Loopback SSH bind failed"
     # Bare up preserves non-default preferences only for a known profile.
     if [ "$first_login" = yes ] || cli status --json | grep -q '"BackendState": *"NeedsLogin"'; then
+        [ "$mode" != --service ] || die "Interactive login required"
         cli up --accept-dns=false --accept-routes=false --advertise-routes="$route" ||
             die "Tailscale login failed"
     else
         cli set --accept-dns=false --accept-routes=false --advertise-routes="$route" ||
             die "Cannot apply Tailscale preferences"
-        cli up || die "Tailscale connection failed"
+        if [ "$mode" = --service ]; then
+            timeout -t 90 "$TS" --socket="$SOCK" up || die "Connection failed"
+        else
+            cli up || die "Tailscale connection failed"
+        fi
     fi
     status || die "Could not verify Tailscale status"
     [ -n "${ipv4:-}" ] || die "No Tailscale IPv4"
     rollback=no
     [ -z "$route" ] || say "Check route approval in your Tailscale admin console."
     say "SSH via Tailscale: ssh -p 2222 admin@$ipv4"
-    say "Run the installer again after reboot."
+    if [ "$mode" != --service ]; then
+        say "$policy" > "$S/policy" || die "Cannot save mode"
+        say "$route" > "$S/route" || die "Could not record route"
+        say "Run --enable-startup to save these settings for reboot."
+    fi
 }
 
 remove_installation() {
@@ -286,6 +453,15 @@ remove_installation() {
     if [ "$yes" = no ]; then
         confirm "Delete all managed Tailscale data, including identity and received files?" ||
             { say Cancelled; return; }
+    fi
+    if exists "$BOOT"; then
+        prepare_save
+        commit_save
+        if has_line "$LINE" /etc/crontabs/admin; then
+            awk -v line="$LINE" '$0!=line' /etc/crontabs/admin > "$work/admin" || die "Cannot filter live schedule"
+            crontab -c /etc/crontabs -u admin "$work/admin" || die "Cannot update live schedule"
+        fi
+        say "Saved schedule removed."
     fi
     if owned daemon "$TD"; then
         binaries || die "Invalid binaries"
@@ -299,9 +475,10 @@ remove_installation() {
     rm -rf "$R" "$S" || die "Removal failed"
     if exists "$R" || exists "$S"; then die "Files remain"; fi
     say "Managed daemon and SSH listener absent. Removed runtime, binaries, socket, PIDs, state and caches."
-    say "No boot hooks or cron jobs installed. Check your tailnet device list separately."
+    say "Check your tailnet device list separately."
     if [ "$yes" = yes ] || confirm "Reboot the AP now?"; then
         sync || die "Sync failed"
+        case $work in /tmp/uts-save.??????) rm -rf "$work" || die "Cannot clear staging" ;; esac
         rmdir "$L" || die "Cannot release lock"
         trap - EXIT
         reboot || die "Reboot failed"
@@ -309,13 +486,13 @@ remove_installation() {
 }
 
 main() {
-    yes=no
+    yes=no work=
     case $# in
         0) mode=interactive ;;
         1) case $1 in
             --help) usage; return ;;
-            --version) say "unifi-tailscale 1.0.0"; return ;;
-            --install|--status|--remove) mode=$1 ;;
+            --version) say "unifi-tailscale 1.1.0-lab"; return ;;
+            --install|--status|--remove|--enable-startup|--service) mode=$1 ;;
             *) die "Invalid argument. See --help" ;;
            esac ;;
         2) [ "$1" = --remove ] && [ "$2" = --yes ] || die "Invalid combination"
@@ -338,6 +515,8 @@ main() {
     case $mode in
         --remove) remove_installation ;;
         --status) status ;;
+        --enable-startup) enable_service ;;
+        --service) run_service >/dev/null 2>&1 ;;
         interactive) confirm "Install or update Tailscale?" || return 0; install ;;
         --install) install ;;
     esac

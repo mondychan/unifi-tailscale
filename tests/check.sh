@@ -81,4 +81,39 @@ echo "$$" > "$R/ssh.pid"
 [ ! -e "$R" ]
 [ ! -e "$S" ]
 [ ! -e "$L" ]
+# Schedule ownership and bridge changes must fail closed.
+echo 'cron.1.job.1.status=enabled' > "$tmp/base"
+{
+    cat "$tmp/base"
+    echo "$JOB.cmd=$COMMAND"
+    echo "$JOB.schedule=* * * * *"
+    echo "$JOB.status=enabled"
+} > "$tmp/valid"
+strip_job "$tmp/valid" > "$tmp/result"
+cmp "$tmp/base" "$tmp/result"
+echo "$JOB.cmd=other" >> "$tmp/valid"
+reject strip_job "$tmp/valid"
+echo "$JOB.status=enabled" > "$tmp/partial"
+reject strip_job "$tmp/partial"
+# Exercise the selection used when moving a bridge policy to a different LAN.
+(
+    mkdir "$S"
+    echo bridge > "$S/policy"
+    echo 192.168.82.0/24 > "$S/route"
+    echo fixture > "$S/tailscaled.state"
+    # shellcheck disable=SC2034
+    BOOT=$0
+    # shellcheck disable=SC2329
+    install() { say "$route" > "$tmp/observed"; }
+    # shellcheck disable=SC2329
+    ip() {
+        if [ "$1" = route ]; then echo 'default via 10.0.0.1'; else echo "inet $bridge_ip"; fi
+    }
+    bridge_ip=192.168.82.15/24
+    run_service
+    [ "$(cat "$tmp/observed")" = 192.168.82.0/24 ]
+    bridge_ip=10.0.0.3/24
+    run_service
+    [ -z "$(cat "$tmp/observed")" ]
+)
 echo PASS

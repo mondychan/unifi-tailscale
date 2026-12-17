@@ -1,0 +1,45 @@
+# U6-Lite boot investigation
+
+Lab scope: BZ.6.7.63, Linux 4.4.198, BusyBox 1.25.1, MT7621. The AP remained adopted. Measurements use observer UTC and Linux boot IDs because the AP clock jumped several days during NTP sync.
+
+## Boot sequence observed on this AP
+
+1. Preinit (`/lib/preinit/99_21_ubnt_ubntconf`) restores the active configuration and the archived `persistent` directory under `/etc`. A failed read falls back to the backup slot. The active configuration is sanitized and sorted. A separate readback into a private directory matched both the system configuration and the existing Tailscale state byte for byte.
+2. PID 1 is procd. Its inittab sysinit handler drives the ordered `/etc/rc.d/S*` list. No standalone `/etc/init.d/rcS` was present. S00ubnt_sysinit sources the platform sysinit, S10boot prepares runtime files and modules, and S12ubnt_plugins calls `/usr/etc/rc.d/rc`.
+3. The latter resets inittab from its stock template, runs ubntconf, runs the platform plugins including cron, sources `/usr/etc/rc.postconf` and reloads init. The supplied postconf updates a radio channel list. Generated inittab includes crond and LAN Dropbear. The native ubus service list was limited to system, ubus and Bluetooth services.
+4. S95done invokes `/etc/rc.local`. This hook and service scripts live outside the restored directory. Unsaved markers under `/etc`, `/etc/init.d`, `/etc/persistent` and `/tmp` all vanished on the baseline reboot. The archived rc.poststart file returned but its diagnostic log did not. No firmware script needed patching.
+5. The previously saved schedule contained only the platform scan. A second job saved alongside a harmless timestamp script was present in flash readback, in the generated admin crontab and in its output 135 seconds into the next boot. This explains why a temporary configuration edit alone cannot establish persistence. The precise cause of earlier failed attempts is unknown.
+
+The cfg partition is 1 MiB, shared with firmware configuration and backup data. A writable root filesystem does not make edits durable. Avoid saving runtime caches or logs. Flash writes are limited to explicit configuration changes and cleanup. A config backup can retain old node secrets. Revoke retired devices in the tailnet.
+
+## Trial results
+
+| Trial | UTC check on 2026-12-17 | Boot ID prefix | Result |
+|---|---|---|---|
+| Baseline | 12:23:09 | 613aa5a2 | State restored, no daemon |
+| Timestamp job | 12:27:00 | 94c26162 | Scheduler executed |
+| Lab script 1 | 12:33:56 | 12223bac | Ready at 144 s |
+| Lab script 2 | 12:40:08 | 20d8d5bc | Ready at 203 s |
+| Lab script 3 | 12:43:56 | 2b629c60 | Ready at 179 s |
+| Integrated installer | 12:56:04 | 0ab1a413 | Observed online by 161 s |
+| Integrated after cleanup fix | 13:09:08 | 53ef2ebd | Verified by 176 s |
+
+Each successful Tailscale trial used an existing signed-in profile. Checks included the stable node ID and IP, a Tailscale ping, an authenticated SSH session on port 2222 reporting the new boot ID, advertised and approved subnet, a Tailscale ICMP ping to the LAN gateway, ordinary LAN SSH, and UniFi connected status. The client already had another VPN route to this LAN, so the subnet check explicitly used the Tailscale stack. First browser enrollment was outside these tests.
+
+A controlled daemon termination on the first trial produced a new PID and retained the original loopback SSH listener. Repeating startup enablement on the integrated installer skipped the flash write. No controller reprovision, firmware upgrade or factory reset was performed. Ordinary controller reconnection provides no guarantee of survival after a new provision.
+
+## References
+
+- [Ubiquiti U6 Lite installation guide](https://dl.ui.com/qig/u6-lite/) for the hardware. No vendor guarantee of third-party startup was established.
+- [OpenWrt procd inittab](https://github.com/openwrt/procd/blob/master/inittab.c) and [rcS](https://github.com/openwrt/procd/blob/master/rcS.c) explain upstream behavior. The running firmware and boot logs are the primary evidence here.
+- [OpenWrt U6-Lite device tree](https://github.com/openwrt/openwrt/blob/main/target/linux/ramips/dts/mt7621_ubnt_unifi-6-lite.dts) identifies the hardware. No alternative firmware was installed.
+- [unifi-on-boot](https://github.com/unredacted/unifi-on-boot) addresses a different UniFi software environment. Its package procedure was not used.
+
+
+## Recovery and cleanup
+
+A simulated HTTPS failure using an unreachable proxy for one launch left no managed runtime directory or lock. The next automatic run rebuilt the runtime, with SSH and subnet checks succeeding at 13:01:58 UTC. This covered a failed download with an available gateway. It did not reproduce a full WAN outage.
+
+Removal verified the active archive, deleted the managed directories and restored the original admin crontab. Two runtime configuration copies initially retained records. The corrected synchronization function restored both original hashes on the AP. A subsequent reinstall and software reboot ran the corrected build. A first ping during convergence timed out and a later retry passed. The complete removal transaction with the final synchronization change has not been repeated.
+
+Cold power tests remain pending. Do not infer durability across controller reprovision or upgrades from ordinary software reboots.
