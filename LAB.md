@@ -64,3 +64,13 @@ Both AC models (BZ.6.8.2) reported big-endian MIPS. Their 62,788 KiB tmpfs canno
 ## DNS and route preferences
 
 Temporary unauthenticated daemons on the U6 LR and U6 Mesh accepted all four DNS and route combinations. The CLI reported the expected CorpDNS and RouteAll values in each case. The active U6-Lite reported both disabled. Its settings were left unchanged. These tests verified preference handling only. DNS resolution, accepted route traffic and persistence of newly enabled preferences after reboot remain untested.
+
+## U6 LR and U6 Enterprise enrollment and startup follow-up
+
+The operator completed fresh browser enrollment on the U6 LR, BZ.6.7.63, ARM64. The first attempt to advertise `192.168.82.0/24` was declined and cancelled before installation. A second installation selected AP-only mode, completed browser authentication and manual approval, received `100.84.150.24`, and started SSH on `127.0.0.1:2222`. The operator then removed the installation and accepted a reboot. The cleanup removed the managed state and listener. No LR startup test was performed.
+
+The U6 Enterprise, BZ.8.8.16, ARMv7, was freshly enrolled and approved. It received `100.100.198.63`. Tailscale ping, TCP port 2222, SSH over Tailscale, and LAN SSH on port 22 all worked. AP-only mode was selected, so subnet routing was not part of this Enterprise test.
+
+An experimental startup test was then run using a temporary copy of the installer with only the firmware guard bypassed. Before the first flash write, the active and backup configuration and all of `/etc/persistent/tailscale/` were copied to the workstation. `cfgmtd` readback verified the saved cron configuration and service files. The job uses the already-existing UniFi crond service and runs once per minute. The first reboot did not restore Tailscale. Investigation showed that BZ.8.8.16 BusyBox `timeout` uses positional seconds and rejects `timeout -t 90`. The installer now detects and supports both syntax variants, but the Enterprise's saved service at the time was reinstalled with the compatibility fix and tested again.
+
+With that lab-only service, three subsequent software reboots each restored the same Tailscale identity and IPv4 `100.100.198.63` within about 2 minutes 20 seconds. The final boot ID was `9e8f4f34-1a29-495a-8fd5-a152a3ce7c0f`. Tailscale ping, SSH over port 2222 and LAN SSH on port 22 all worked after the third reboot. Killing the daemon was also recovered by the next cron run within about 70 seconds. No subnet route was advertised. This is experimental evidence for this one Enterprise device and firmware. The published installer still refuses to enable startup on Enterprise, so this result does not change its supported-startup claim.

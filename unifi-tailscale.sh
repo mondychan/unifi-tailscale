@@ -332,6 +332,17 @@ service_status() {
     fi
 }
 
+# BusyBox changed timeout syntax between firmware releases.
+run_timeout() {
+    seconds=$1
+    shift
+    if timeout 1 true >/dev/null 2>&1; then
+        timeout "$seconds" "$@"
+    else
+        timeout -t "$seconds" "$@"
+    fi
+}
+
 # Only change our exact three records. Never overwrite a controller job.
 strip_job() {
     awk -v key="$JOB." -v cmd="$COMMAND" '
@@ -553,7 +564,7 @@ install() {
         cli set --accept-dns="$dns" --accept-routes="$routes" --advertise-routes="$route" ||
             die "Cannot apply Tailscale preferences"
         if [ "$mode" = --service ]; then
-            timeout -t 90 "$TS" --socket="$SOCK" up || die "Connection failed"
+            run_timeout 90 "$TS" --socket="$SOCK" up || die "Connection failed"
         else
             cli up || die "Tailscale connection failed"
         fi

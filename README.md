@@ -71,11 +71,12 @@ Startup persistence is supported only on the tested U6-Lite firmware. Keep a con
 | Devices | Firmware | Package | Result |
 |---|---|---|---|
 | U6-Lite | BZ.6.7.63 | MIPSLE | Full install, browser login, subnet routing and startup |
-| U6 LR | BZ.6.7.63 | ARM64 | Temporary daemon and SSH listener |
-| U6 Enterprise, U6 Mesh | BZ.8.8.16 | ARMv7 | Temporary daemon and SSH listener |
+| U6 LR | BZ.6.7.63 | ARM64 | Browser enrollment, Tailscale connection and SSH listener tested. Temporary install only |
+| U6 Enterprise | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale connection and SSH listener tested. Lab-only startup test passed three software reboots |
+| U6 Mesh | BZ.8.8.16 | ARMv7 | Install tested. Browser approval pending |
 | UAP-AC-Lite, UAP-AC-Mesh | BZ.6.8.2 | Big-endian MIPS | RAM-backed `/tmp` is too small |
 
-ARM tests stopped before login. Startup has not been tested on ARM or big-endian MIPS.
+Startup through the published installer is enabled only on the tested U6-Lite firmware. Enterprise startup was tested separately with a lab-only build and has not been enabled in the published installer. U6 Mesh browser approval is pending. Startup has not been tested on big-endian MIPS.
 
 ## Important limits
 

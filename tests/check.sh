@@ -38,6 +38,20 @@ reject select_package unknown
 detect_package() { select_package arm; }
 reject architecture arm 7f454c460101
 reject architecture mips 7f454c460201
+(
+    timeout() {
+        if [ "$1" = 1 ]; then return 0; fi
+        [ "$1" = 90 ] && [ "$2" = true ]
+    }
+    run_timeout 90 true
+)
+(
+    timeout() {
+        if [ "$1" = 1 ]; then return 1; fi
+        [ "$1" = -t ] && [ "$2" = 90 ] && [ "$3" = true ]
+    }
+    run_timeout 90 true
+)
 ip() { echo "inet 192.168.82.33/24 brd 192.168.82.255"; }
 # shellcheck disable=SC2154
 (choose; [ "$route" = 192.168.82.0/24 ]) <<EOF
