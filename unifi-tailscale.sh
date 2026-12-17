@@ -1,5 +1,5 @@
 #!/bin/sh
-# UniFi APs / BusyBox ash. Optional flash-backed startup only on U6-Lite.
+# UniFi APs / BusyBox ash.
 set -u
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -54,6 +54,7 @@ architecture() {
 
 # SHA-256 pins for the archive, CLI and daemon. Never guess from uname alone.
 select_package() {
+    compact=no
     case "$1" in
         mipsle)
             size=36721476
@@ -87,6 +88,11 @@ detect_package() {
     elf=$(hexdump -n 6 -e '6/1 "%02x"' /bin/busybox) || die "Cannot read ELF header"
     arch=$(architecture "$machine" "$elf") || die "Unsupported CPU or ELF format: $machine $elf"
     select_package "$arch" || die "Unsupported release"
+    if [ "$arch" = arm64 ] && grep -qx 'board\.name=U6+' /etc/board.info; then
+        compact=yes
+        cli_hash=450e461633901222454b5caecff9215f582e8f99f43269e8ecfbefbf80046c0d
+        daemon_hash=c1ddc9030722c594861ac903f3338a46bd813fa8fa4094efa438c3bad85aac6c
+    fi
 }
 startup_platform_supported() {
     case "$1:$2:$3" in
@@ -243,14 +249,61 @@ binaries() {
     verify "$cli_hash" "$TS" &&
     verify "$daemon_hash" "$TD"
 }
+available_ram() { awk '/^MemAvailable:/ {print $2}' /proc/meminfo; }
 check_space() {
     free=$(df -k /tmp | awk 'END {print $(NF-2)}')
     case $free in ''|*[!0-9]*) die "Cannot determine /tmp space" ;; esac
-    [ "$free" -ge 117000 ] || die "Need 117000 KiB free in /tmp, found $free"
+    required=117000
+    if [ "$compact" = yes ]; then
+        required=73728
+        ram=$(available_ram)
+        case $ram in ''|*[!0-9]*) die "Cannot determine available RAM" ;; esac
+        [ "$ram" -ge 90112 ] || die "U6+ needs 90112 KiB available RAM, found $ram"
+        say "U6+ compact ARM64 installation"
+    fi
+    [ "$free" -ge "$required" ] || die "Need $required KiB free in /tmp, found $free"
 }
+# For the pinned ARM64 ELF files keep through the last PT_LOAD byte.
+# Clear e_shoff and e_shentsize/e_shnum/e_shstrndx for the omitted sections.
+compact_elf() {
+    head -c "$2" > "$1" && cat >/dev/null &&
+    dd if=/dev/zero of="$1" bs=1 seek=40 count=8 conv=notrunc 2>/dev/null &&
+    dd if=/dev/zero of="$1" bs=1 seek=58 count=6 conv=notrunc 2>/dev/null &&
+    verify "$3" "$1" && chmod 700 "$1"
+}
+compact_download() (
+    # BusyBox ash on the U6+ supports pipefail.
+    # shellcheck disable=SC3040
+    set -o pipefail
+    trap 'rm -f "$R/first" "$R/last"' EXIT
+    # Verify the complete archive before tar. Release the first 24 MiB
+    # during the second pass, before writing most of the CLI.
+    for part in first last; do
+        case $part in
+            first) range=0-25165823 limit=25165824 ;;
+            last) range=25165824- limit=$((size-25165824)) ;;
+        esac
+        curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 \
+            --max-time 240 --retry 2 --range "$range" --max-filesize "$limit" \
+            -o "$R/$part" "https://pkgs.tailscale.com/stable/$PKG.tgz" || exit 1
+    done
+    digest=$(cat "$R/first" "$R/last" | sha256sum) || exit 1
+    [ "${digest%% *}" = "$HASH" ] || die "Archive SHA-256 mismatch"
+    mkdir "$BIN" || exit 1
+    cat "$R/first" "$R/last" | tar -xzOf - "$PKG/tailscaled" |
+        compact_elf "$TD" 28344416 "$daemon_hash" || exit 1
+    (cat "$R/first" && rm "$R/first" && cat "$R/last") |
+        tar -xzOf - "$PKG/tailscale" |
+        compact_elf "$TS" 21964736 "$cli_hash" || exit 1
+    rm "$R/last"
+)
 download() {
     check_space
     say "Downloading $PKG.tgz"
+    if [ "$compact" = yes ]; then
+        compact_download || die "Compact download or extraction failed"
+        return
+    fi
     curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 \
         --max-time 240 --retry 2 --max-filesize "$size" \
         -o "$R/package" "https://pkgs.tailscale.com/stable/$PKG.tgz" || die "Download failed"
@@ -368,7 +421,7 @@ strip_job() {
 
 prepare_save() {
     startup_supported ||
-        die "Persistent startup requires U6-Lite BZ.6.7.63"
+        die "Startup unavailable on this model or firmware"
     for util in crontab cfgmtd cmp sort mktemp cp timeout; do
         command -v "$util" >/dev/null || die "Missing $util"
     done
@@ -644,7 +697,7 @@ main() {
         0) mode=interactive ;;
         1) case $1 in
             --help) usage; return ;;
-            --version) say "unifi-tailscale 1.3.0"; return ;;
+            --version) say "unifi-tailscale 1.3.1"; return ;;
             --check|--status|--remove|--enable-startup|--service) mode=$1 ;;
             *) die "Invalid argument. See --help" ;;
            esac ;;

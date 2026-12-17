@@ -61,6 +61,16 @@ The U6 LR (BZ.6.7.63) selected ARM64. Both the U6 Enterprise and U6 Mesh (BZ.8.8
 
 Both AC models (BZ.6.8.2) reported big-endian MIPS. Their 62,788 KiB tmpfs cannot hold the two 1.106.6 executables together (about 74 MiB), even before allowing for the archive. The installer refused the download. Both verified binaries ran their version commands separately on each AC model. Each executable was removed before transferring the next. The U6-Lite selected MIPSLE and verified its existing binaries. No new firmware startup tests were run for this release.
 
+## U6+ space check
+
+On an unadopted U6+ running BZ.6.7.54, the entire RAM-backed `/tmp` was 115,044 KiB. The normal installer requires 117,000 KiB. Available RAM was about 99,000 KiB with no swap.
+
+The U6+ path requires 72 MiB free in `/tmp` and 88 MiB available RAM. It downloads two HTTPS ranges, verifies the combined archive, then extracts one binary per pass. It drops the first range during the second pass. The compact binaries retain data through the last loadable ELF segment and clear section table references. The offsets and resulting SHA-256 pins are specific to the 1.106.6 ARM64 release. Recalculate both before changing releases.
+
+The compact binaries passed both pinned hashes and version commands. A clean installation completed browser enrollment and manual approval. It received a Tailscale IPv4 address in AP-only mode, with DNS and accepted routes disabled. `tailscale ping`, TCP/2222, and SSH through the tailnet all passed. LAN SSH on port 22 remained functional. Status showed the same address and no advertised route.
+
+The two binaries used 49,136 KiB. With the daemon connected, `/tmp` had 64,968 KiB free and the AP had 37,204 KiB `MemAvailable` out of 230,092 KiB, with no swap. The daemon RSS was 38,472 KiB. This proves the install fits and works for a live session. Memory under sustained load, reboot recovery and startup remain untested. Startup is disabled on this model. The temporary enrollment-link capture was deleted after approval.
+
 ## DNS and route preferences
 
 Temporary unauthenticated daemons on the U6 LR and U6 Mesh accepted all four DNS and route combinations. The CLI reported the expected CorpDNS and RouteAll values in each case. The active U6-Lite reported both disabled. Its settings were left unchanged. These tests verified preference handling only. DNS resolution, accepted route traffic and persistence of newly enabled preferences after reboot remain untested.

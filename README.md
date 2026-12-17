@@ -4,7 +4,7 @@ Install Tailscale on supported UniFi access points and reach the AP through SSH 
 
 ## Quick start
 
-Run this on the AP over LAN SSH.
+Change any factory SSH password before enabling remote access. Run this on the AP over LAN SSH.
 
 ```sh
 f=$(mktemp /tmp/unifi-tailscale.XXXXXX) && curl -q -fsSL --proto '=https' https://raw.githubusercontent.com/mondychan/unifi-tailscale/main/unifi-tailscale.sh -o "$f" && sh "$f"
@@ -72,6 +72,7 @@ Startup persistence is tested on U6-Lite BZ.6.7.63 and U6 Enterprise and U6 Mesh
 |---|---|---|---|
 | U6-Lite | BZ.6.7.63 | MIPSLE | Full install, browser login, subnet routing and startup |
 | U6 LR | BZ.6.7.63 | ARM64 | Browser enrollment, Tailscale connection and SSH listener tested. Temporary install only |
+| U6+ | BZ.6.7.54 | ARM64 | Compact install, fresh browser enrollment, Tailscale ping and SSH tested. Startup disabled |
 | U6 Enterprise | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
 | U6 Mesh | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
 | UAP-AC-Lite, UAP-AC-Mesh | BZ.6.8.2 | Big-endian MIPS | RAM-backed `/tmp` is too small |
@@ -83,6 +84,7 @@ Startup through the installer is enabled only for the three exact model and firm
 - Tailscale uses userspace networking because these APs do not provide `/dev/net/tun`.
 - Userspace subnet routing does not support every IP protocol.
 - The AP needs outbound HTTPS, DNS, correct time and enough RAM-backed `/tmp`.
+- The U6+ uses a compact build pinned to Tailscale 1.106.6. One live test left about 37 MiB available RAM. Long-term memory behavior is untested.
 - A bridge route is restored only when the current `br0` network matches the confirmed network.
 - Review Tailscale key expiry before unattended deployment.
 - Controller reprovisioning and firmware upgrades have not been tested.

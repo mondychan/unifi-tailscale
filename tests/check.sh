@@ -44,7 +44,23 @@ startup_platform_supported BZ.8.8.16 arm U6-Mesh
 reject startup_platform_supported BZ.8.8.16 arm U6-Lite
 reject startup_platform_supported BZ.6.7.63 arm U6-Enterprise
 reject startup_platform_supported BZ.8.8.16 arm64 U6-Enterprise
+reject startup_platform_supported BZ.6.7.54 arm64 U6+
+# shellcheck disable=SC2329,SC2034
 (
+    compact=yes
+    df() { echo "tmpfs 115044 732 $space 1% /tmp"; }
+    available_ram() { echo "$memory"; }
+    space=114312 memory=99252
+    check_space
+    memory=85000
+    reject check_space
+    memory=99252 space=70000
+    reject check_space
+    compact=no space=114312
+    reject check_space
+)
+(
+    # shellcheck disable=SC2329
     timeout() {
         if [ "$1" = 1 ]; then return 0; fi
         [ "$1" = 90 ] && [ "$2" = true ]
@@ -52,6 +68,7 @@ reject startup_platform_supported BZ.8.8.16 arm64 U6-Enterprise
     run_timeout 90 true
 )
 (
+    # shellcheck disable=SC2329
     timeout() {
         if [ "$1" = 1 ]; then return 1; fi
         [ "$1" = -t ] && [ "$2" = 90 ] && [ "$3" = true ]
@@ -101,6 +118,23 @@ for download_rc in 18 0; do
     reject attempt
     [ ! -e "$R" ] && [ ! -e "$L" ] || exit 1
 done
+# Reject a failed second range and corrupt archive before extraction.
+# shellcheck disable=SC2329,SC2034
+(
+    compact=yes
+    available_ram() { echo 99000; }
+    curl() {
+        while [ "$1" != -o ]; do shift; done
+        echo invalid > "$2"
+        [ "$2" = "$R/first" ] || return "$download_rc"
+    }
+    tar() { touch "$tmp/unexpected-extraction"; }
+    for download_rc in 18 0; do
+        reject attempt
+        [ ! -e "$R" ] && [ ! -e "$L" ] || exit 1
+        [ ! -e "$tmp/unexpected-extraction" ]
+    done
+)
 # Simulate a root-owned managed directory in an unprivileged fixture.
 stat() { echo 0:700; }
 make_dir "$R"
