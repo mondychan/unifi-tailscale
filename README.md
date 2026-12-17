@@ -7,7 +7,7 @@ Install Tailscale on supported UniFi access points and reach the AP through SSH 
 Run this on the AP over LAN SSH.
 
 ```sh
-f=$(mktemp `/tmp`/unifi-tailscale.XXXXXX) && curl -q -fsSL --proto '=https' https://raw.githubusercontent.com/mondychan/unifi-tailscale/main/unifi-tailscale.sh -o "$f" && sh "$f"
+f=$(mktemp /tmp/unifi-tailscale.XXXXXX) && curl -q -fsSL --proto '=https' https://raw.githubusercontent.com/mondychan/unifi-tailscale/main/unifi-tailscale.sh -o "$f" && sh "$f"
 ```
 
 Choose AP only, AP plus the detected `br0` LAN, or a manually entered subnet. The subnet is shown and confirmed before advertising.
@@ -24,10 +24,10 @@ Both options default to off. The installer asks about them after the access mode
 Answer y or n. Enter keeps the shown value.
 
 ```sh
-sh "$f" --install --`accept-dns`=false --`accept-routes`=false
-sh "$f" `--set` --`accept-dns`=true
-sh "$f" `--set` --`accept-routes`=true
-sh "$f" `--set` --`accept-dns`=false --`accept-routes`=false
+sh "$f" --install --accept-dns=false --accept-routes=false
+sh "$f" --set --accept-dns=true
+sh "$f" --set --accept-routes=true
+sh "$f" --set --accept-dns=false --accept-routes=false
 ```
 
 The `--set` command changes only the options you provide. Check current values with `--status`.
@@ -47,11 +47,11 @@ The extra listener uses `127.0.0.1:2222`. Original LAN SSH on port 22 remains un
 ```sh
 sh "$f" --install
 sh "$f" --check
-sh "$f" `--status`
+sh "$f" --status
 sh "$f" --version
 sh "$f" --help
 sh "$f" --remove
-sh "$f" `--remove --yes`
+sh "$f" --remove --yes
 ```
 
 ## Automatic startup
@@ -59,7 +59,7 @@ sh "$f" `--remove --yes`
 On the tested U6-Lite, BZ.6.7.63, save startup after the first login.
 
 ```sh
-sh "$f" `--enable-startup`
+sh "$f" --enable-startup
 ```
 
 Confirm the configuration save. The AP then restores Tailscale after software reboots and PoE power cycles. Startup can take several minutes while networking, time and HTTPS become available.
