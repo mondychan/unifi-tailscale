@@ -71,6 +71,10 @@ The compact binaries passed both pinned hashes and version commands. A clean ins
 
 The two binaries used 49,136 KiB. With the daemon connected, `/tmp` had 64,968 KiB free and the AP had 37,204 KiB `MemAvailable` out of 230,092 KiB, with no swap. The daemon RSS was 38,472 KiB. This proves the install fits and works for a live session. Memory under sustained load, reboot recovery and startup remain untested. Startup is disabled on this model. The temporary enrollment-link capture was deleted after approval.
 
+## U6+ software reboot persistence check
+
+The AP was software-rebooted once after recording and privately backing up `/etc/persistent/tailscale/` and `/tmp/system.cfg`. The boot ID changed. After reboot, `/etc/persistent/tailscale/` and `/tmp/unifi-tailscale/` were absent, and the Tailscale device was offline. The daemon and loopback SSH listener did not restart. LAN SSH on port 22 worked. The AP returned on the same `br0` address, and `/tmp/system.cfg` retained the same SHA-256 as before reboot. This test confirms loss of the custom Tailscale state directory on this firmware and model. The private backup remains outside the repository for rollback.
+
 ## DNS and route preferences
 
 Temporary unauthenticated daemons on the U6 LR and U6 Mesh accepted all four DNS and route combinations. The CLI reported the expected CorpDNS and RouteAll values in each case. The active U6-Lite reported both disabled. Its settings were left unchanged. These tests verified preference handling only. DNS resolution, accepted route traffic and persistence of newly enabled preferences after reboot remain untested.

@@ -72,7 +72,7 @@ Startup persistence is tested on U6-Lite BZ.6.7.63 and U6 Enterprise and U6 Mesh
 |---|---|---|---|
 | U6-Lite | BZ.6.7.63 | MIPSLE | Full install, browser login, subnet routing and startup |
 | U6 LR | BZ.6.7.63 | ARM64 | Browser enrollment, Tailscale connection and SSH listener tested. Temporary install only |
-| U6+ | BZ.6.7.54 | ARM64 | Compact install, fresh browser enrollment, Tailscale ping and SSH tested. Startup disabled |
+| U6+ | BZ.6.7.54 | ARM64 | Compact install and enrollment work. After one software reboot, its Tailscale state was gone and the AP was offline |
 | U6 Enterprise | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
 | U6 Mesh | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
 | UAP-AC-Lite, UAP-AC-Mesh | BZ.6.8.2 | Big-endian MIPS | RAM-backed `/tmp` is too small |
@@ -85,6 +85,7 @@ Startup through the installer is enabled only for the three exact model and firm
 - Userspace subnet routing does not support every IP protocol.
 - The AP needs outbound HTTPS, DNS, correct time and enough RAM-backed `/tmp`.
 - The U6+ uses a compact build pinned to Tailscale 1.106.6. One live test left about 37 MiB available RAM. Long-term memory behavior is untested.
+- On the tested U6+, one software reboot removed `/etc/persistent/tailscale`. It must be installed and enrolled again after reboot. Startup is unavailable on this model.
 - A bridge route is restored only when the current `br0` network matches the confirmed network.
 - Review Tailscale key expiry before unattended deployment.
 - Controller reprovisioning and firmware upgrades have not been tested.
