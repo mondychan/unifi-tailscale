@@ -61,6 +61,12 @@ The U6 LR (BZ.6.7.63) selected ARM64. Both the U6 Enterprise and U6 Mesh (BZ.8.8
 
 Both AC models (BZ.6.8.2) reported big-endian MIPS. Their 62,788 KiB tmpfs cannot hold the two 1.106.6 executables together (about 74 MiB), even before allowing for the archive. The installer refused the download. Both verified binaries ran their version commands separately on each AC model. Each executable was removed before transferring the next. The U6-Lite selected MIPSLE and verified its existing binaries. No new firmware startup tests were run for this release.
 
+## AC Lite and AC Mesh compact MIPS trial
+
+The official Tailscale 1.106.6 big-endian MIPS archive checksum matched its pinned hash. On both AC Lite and AC Mesh running BZ.6.8.2, experimental binaries trimmed to their final loadable ELF segments matched local SHA-256 pins and ran `tailscale version` and `tailscaled --version`. These checks were performed one binary at a time and do not establish that a daemon can run reliably.
+
+A streaming extraction trial was attempted on both APs without starting Tailscale or creating persistent state. On both devices, extraction caused kernel out-of-memory events before both binaries were ready. Firmware processes including `hostapd`, `stahtd`, `sysmon`, and `mcad` were killed. The firmware supervisors restarted the observed services and both APs remained reachable over LAN SSH. The test harness removed its partial binaries and temporary files. No working installation resulted. Because the APs have little spare memory and this trial disrupted firmware services, compact MIPS installation remains unsupported. Do not retry unless a substantially lower-memory method is available and can be tested with a safe recovery plan.
+
 ## U6+ space check
 
 On an unadopted U6+ running BZ.6.7.54, the entire RAM-backed `/tmp` was 115,044 KiB. The normal installer requires 117,000 KiB. Available RAM was about 99,000 KiB with no swap.

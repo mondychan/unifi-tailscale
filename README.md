@@ -75,7 +75,7 @@ Startup persistence is tested on U6-Lite BZ.6.7.63 and U6 Enterprise and U6 Mesh
 | U6+ | BZ.6.7.54 | ARM64 | Compact install, fresh browser enrollment, Tailscale ping and SSH tested. Startup disabled |
 | U6 Enterprise | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
 | U6 Mesh | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
-| UAP-AC-Lite, UAP-AC-Mesh | BZ.6.8.2 | Big-endian MIPS | RAM-backed `/tmp` is too small |
+| UAP-AC-Lite, UAP-AC-Mesh | BZ.6.8.2 | Big-endian MIPS | Compact binaries run individually, but extracting both triggered out-of-memory kills. Install is unsupported |
 
 Startup through the installer is enabled only for the three exact model and firmware combinations listed above. Other ARM and big-endian MIPS models remain temporary installs.
 
