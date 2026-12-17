@@ -2,7 +2,7 @@
 
 Run Tailscale on a UniFi access point and reach its SSH service from your tailnet. Optionally advertise one IPv4 subnet. This unofficial installer targets **U6-Lite firmware BZ.6.7.63**, MediaTek MT7621 (32-bit little-endian MIPS), Linux 4.4.198 and BusyBox 1.25.1 ash.
 
-**Lab build 1.1.0-lab.** On the tested U6-Lite, optional startup survived software restarts. Power-loss recovery, controller reprovisioning and upgrades remain unverified. Review [the boot observations](LAB.md) before enabling it. Binaries are rebuilt in RAM under `/tmp/unifi-tailscale`. Startup requires working outbound DNS, time synchronization and HTTPS access to the official release and Tailscale services. There is no external watchdog.
+**Lab build 1.1.0-lab.** On the tested U6-Lite, optional startup survived software restarts. All three physical PoE cycles passed with the original identity, SSH and subnet connectivity restored within 166 seconds of kernel uptime. Controller reprovisioning and upgrades remain unverified. Review [the boot observations](LAB.md) before enabling it. Binaries are rebuilt in RAM under `/tmp/unifi-tailscale`. Startup requires working outbound DNS, time synchronization and HTTPS access to the official release and Tailscale services. There is no external watchdog.
 
 ## Before installing
 
@@ -13,7 +13,7 @@ Run Tailscale on a UniFi access point and reach its SSH service from your tailne
 
 ## Install
 
-The command below downloads public main, which may lack the lab changes. For testing, transfer the reviewed local script to a private temporary directory on the AP and set `f` to its path instead. Run in an interactive AP shell. Keep that shell open so `$f` still points to your downloaded script.
+Run in an interactive AP shell. Keep that shell open so `$f` still points to your downloaded script.
 
 ```sh
 f=$(mktemp /tmp/unifi-tailscale.XXXXXX) && curl -q -fsSL --proto '=https' https://raw.githubusercontent.com/mondychan/unifi-tailscale/main/unifi-tailscale.sh -o "$f" && sh "$f"
@@ -23,7 +23,7 @@ Confirm installation, then choose a mode.
 
 1. **AP only** is the default. Clears previously advertised routes.
 2. **AP and LAN** calculates the network from the single IPv4 address and prefix on `br0`. For example, `192.168.82.1/24` gives `192.168.82.0/24`.
-3. **AP and another subnet** accepts one network-aligned IPv4 CIDR with prefix 1â€“32. Choose a network the AP can already reach.
+3. **AP and another subnet** accepts one network-aligned IPv4 CIDR with prefix 1–32. Choose a network the AP can already reach.
 
 Modes 2 and 3 display the network and require explicit confirmation. Declining cancels installation. Each selection replaces the previous advertised list. Approve routes as needed in the Tailscale admin console and restrict access through tailnet policy. The installer uses `--accept-dns=false` and `--accept-routes=false` and leaves UniFi DNS, forwarding and routing configuration alone.
 
@@ -49,7 +49,7 @@ sh "$f" --help
 sh "$f" --remove    # confirm removal, then separately choose whether to reboot
 ```
 
-**Warning** â€” `sh "$f" --remove --yes` deletes the installation and automatically reboots the AP after successful removal. Use LAN SSH for removal. The tailnet session will disconnect.
+**Warning** — `sh "$f" --remove --yes` deletes the installation and automatically reboots the AP after successful removal. Use LAN SSH for removal. The tailnet session will disconnect.
 
 For an enabled service, removal writes the configuration again to remove the saved schedule and managed archive, and filters the exact job out of the runtime crontab. Removal withdraws advertisements on the running daemon, checks executable paths, arguments and PIDs before stopping managed processes, and deletes both managed directories including state, logs, caches, received files, socket and binaries. It leaves the original LAN Dropbear service alone. Delete the device separately in the Tailscale admin console if desired. The downloaded installer belongs to your shell session. Remove it with `rm -f "$f"` when finished.
 
@@ -58,5 +58,5 @@ For an enabled service, removal writes the configuration again to remove the sav
 - The AP lacks `/dev/net/tun`. [Userspace networking](https://tailscale.com/docs/reference/kernel-vs-userspace-routers) proxies TCP and UDP and emulates ping. Other IP protocols and transparent layer-3 forwarding are unavailable.
 - If the bridge has zero or multiple IPv4 addresses, verify your network manually. Status shows configured routes, independent of admin approval.
 - A failed fresh download is discarded. If the installer is forcibly killed, check for an active installer before clearing an abandoned empty lock with `rmdir /tmp/unifi-tailscale-installer.lock`. Investigate ownership or PID errors before retrying. Existing state may change when Tailscale runs.
-- AP-only installation, reuse of a signed-in profile, repeat execution, status, SSH and removal without reboot were exercised on a U6-Lite. The lab also exercised subnet advertisement and autonomous software reboot recovery using a signed-in profile. First-time browser enrollment remains unverified. Other devices and firmware versions are untested.
+- AP-only installation, reuse of a signed-in profile, repeat execution, status, SSH and removal without reboot were exercised on a U6-Lite. The lab also exercised subnet advertisement and autonomous recovery after software reboots and power loss using a signed-in profile. First-time browser enrollment remains unverified. Other devices and firmware versions are untested.
 - Run `busybox ash tests/check.sh` from the repository root on Linux for local checks with simulated downloads, removal and reboot.

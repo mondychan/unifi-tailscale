@@ -23,6 +23,9 @@ The cfg partition is 1 MiB, shared with firmware configuration and backup data. 
 | Lab script 3 | 12:43:56 | 2b629c60 | Ready at 179 s |
 | Integrated installer | 12:56:04 | 0ab1a413 | Observed online by 161 s |
 | Integrated after cleanup fix | 13:09:08 | 53ef2ebd | Verified by 176 s |
+| PoE cycle 1 | 13:16:02 | 7002093a | Online by 150 s |
+| PoE cycle 2 | 13:21:01 | a28ffc93 | Online by 166 s |
+| PoE cycle 3 | 13:25:56 | 23eb6dae | Online by 163 s |
 
 Each successful Tailscale trial used an existing signed-in profile. Checks included the stable node ID and IP, a Tailscale ping, an authenticated SSH session on port 2222 reporting the new boot ID, advertised and approved subnet, a Tailscale ICMP ping to the LAN gateway, ordinary LAN SSH, and UniFi connected status. The client already had another VPN route to this LAN, so the subnet check explicitly used the Tailscale stack. First browser enrollment was outside these tests.
 
@@ -42,4 +45,8 @@ A simulated HTTPS failure using an unreachable proxy for one launch left no mana
 
 Removal verified the active archive, deleted the managed directories and restored the original admin crontab. Two runtime configuration copies initially retained records. The corrected synchronization function restored both original hashes on the AP. A subsequent reinstall and software reboot ran the corrected build. A first ping during convergence timed out and a later retry passed. The complete removal transaction with the final synchronization change has not been repeated.
 
-Cold power tests remain pending. Do not infer durability across controller reprovision or upgrades from ordinary software reboots.
+## Physical power loss
+
+The operator cycled PoE three times. On each boot the first LAN observations found no running daemon. The AP subsequently restored the same node ID, IP and approved route. SSH over the tailnet reported the same new boot ID as LAN SSH each time. WireGuard ICMP replies from the LAN gateway took 79, 90 and 83 ms respectively. The observer only queried status and connectivity. It never started services during these tests. Times are upper bounds from sampled kernel uptime.
+
+All three boots used the same service SHA-256, `000d1b8d4ea877d03feb5ca35218e40d9021167dd815c6b39b112cf74016e29f`. These results cover one AP and one network with its controller reachable. Controller absence, reprovisioning, firmware upgrades and an unrelated remote LAN remain unverified.
