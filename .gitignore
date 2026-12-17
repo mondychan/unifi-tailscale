@@ -1,0 +1,25 @@
+# AP backups, credentials and test captures
+.private/
+.env*
+*.dpapi
+*.key
+*.pem
+*.cfg
+*.state*
+*.log*
+*.pid
+*.sock
+*.bak
+*.tar*
+*.tgz
+*.zip
+tailscale/
+tailscale_*/
+unifi-tailscale/
+profile-data/
+.cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Screenshot *.pdf
