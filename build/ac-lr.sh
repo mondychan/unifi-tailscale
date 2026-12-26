@@ -10,10 +10,10 @@ go mod download -json tailscale.com@v1.106.6 > "$out/module.json"
 grep -Fq '"Sum": "h1:B74p2QKw74hoeP8ZMTW33+xxdfD81ZA6IQrC5pWStM4="' "$out/module.json"
 cd "$(go env GOMODCACHE)/tailscale.com@v1.106.6"
 go build -trimpath -tags "$tags" \
-    -ldflags="-s -w -X tailscale.com/version.longStamp=1.106.6-lr -X tailscale.com/version.shortStamp=1.106.6" \
+    -ldflags="-s -w -X tailscale.com/version.longStamp=1.106.6-lr-router -X tailscale.com/version.shortStamp=1.106.6" \
     -o "$out/tailscaled" ./cmd/tailscaled
 cat LICENSE licenses/tailscale.md > "$out/NOTICES.txt"
 cd "$out"
-echo '94fc5564ec8468dc95b19429c3ddf95d60ea088dc9faac606bbd8495074c1ef9  tailscaled' | sha256sum -c -
-gzip -n -1c tailscaled > tailscale-1.106.6-ac-lr-mips.gz
-echo 'd4c3fcb4ee02133ad5c384b2e474e9f37900ed120883157eee6f72632c48198a  tailscale-1.106.6-ac-lr-mips.gz' | sha256sum -c -
+echo 'd762bb25e6146e4d6bd548c94f399020fb8c9bc630b59f38f661e0c32ca4abc7  tailscaled' | sha256sum -c -
+gzip -n -1c tailscaled > tailscale-1.106.6-ac-lr-router.gz
+echo 'ad9ec535c726604d07fce7142d0d01e7c29fd4c361852aa5d15d943d10973d64  tailscale-1.106.6-ac-lr-router.gz' | sha256sum -c -
