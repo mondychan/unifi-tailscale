@@ -34,6 +34,46 @@ for a in mipsle mips arm arm64; do
     [ "$TD" = "$R/tailscale_1.106.6_$a/tailscaled" ]
 done
 reject select_package unknown
+(
+    lr_platform BZ.6.7.35 mips UAP-AC-LR
+    reject lr_platform BZ.6.7.35 mips UAP-AC-Lite
+    reject lr_platform BZ.6.7.35 mipsle UAP-AC-LR
+    reject lr_platform BZ.6.7.36 mips UAP-AC-LR
+    startup_platform_supported BZ.6.7.35 mips UAP-AC-LR
+    reject startup_platform_supported BZ.6.7.36 mips UAP-AC-LR
+    R=$tmp/lr
+    select_package mips
+    select_lr
+    [ "$S" != "$R" ] && [ "$BIN" = "$R" ] || exit 1
+    make_dir "$R"
+    df() { echo "tmpfs 62788 872 $space 1% /tmp"; }
+    available_ram() { echo "$memory"; }
+    space=40959 memory=65536
+    reject check_space
+    space=40960 memory=65535
+    reject check_space
+    memory=65536
+    check_space
+    curl() { cp "$tmp/sample.gz" "$R/package.gz"; }
+    echo sample > "$tmp/sample"
+    gzip -nc "$tmp/sample" > "$tmp/sample.gz"
+    reject download
+    [ ! -e "$TD" ]
+    HASH=$(sha256sum "$tmp/sample.gz" | cut -d' ' -f1)
+    reject download
+    [ ! -e "$TS" ]
+    daemon_hash=$(sha256sum "$tmp/sample" | cut -d' ' -f1)
+    cli_hash=$daemon_hash
+    download
+    binaries
+    [ "$(stat -c %i "$TD")" = "$(stat -c %i "$TS")" ]
+    [ ! -e "$R/package.gz" ]
+    echo corrupt >> "$TS"
+    reject binaries
+    detect_package() { select_package mips; select_lr; }
+    reject main --install --accept-routes=true
+    reject main --set --accept-dns=true
+)
 # shellcheck disable=SC2329
 detect_package() { select_package arm; }
 reject architecture arm 7f454c460101

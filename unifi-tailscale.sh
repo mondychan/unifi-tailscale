@@ -31,7 +31,7 @@ sh unifi-tailscale.sh [option]
   --set [--accept-dns=true|false] [--accept-routes=true|false]
                     Change specified preferences only on a running node
   --check          Report CPU build and space for installation
-  --enable-startup Save startup on verified models (writes flash, prompts first)
+  --enable-startup Save startup on supported models (writes flash, prompts first)
   --status         Show managed processes, IP and advertised routes
   --remove         Delete managed state and runtime, then offer reboot
   --remove --yes   Delete without prompts and REBOOT automatically
@@ -54,7 +54,7 @@ architecture() {
 
 # SHA-256 pins for the archive, CLI and daemon. Never guess from uname alone.
 select_package() {
-    compact=no
+    compact=no lr=no
     case "$1" in
         mipsle)
             size=36721476
@@ -83,11 +83,27 @@ select_package() {
     TS=$BIN/tailscale
     TD=$BIN/tailscaled
 }
+lr_platform() {
+    [ "$1:$2:$3" = "BZ.6.7.35:mips:UAP-AC-LR" ]
+}
+select_lr() {
+    lr=yes
+    PKG=tailscale-1.106.6-ac-lr-mips
+    BIN=$R TS=$R/tailscale TD=$R/tailscaled
+    size=9071181
+    HASH=d4c3fcb4ee02133ad5c384b2e474e9f37900ed120883157eee6f72632c48198a
+    daemon_hash=94fc5564ec8468dc95b19429c3ddf95d60ea088dc9faac606bbd8495074c1ef9
+    cli_hash=$daemon_hash
+    export GOMEMLIMIT=14MiB GOMAXPROCS=1 GOGC=40
+}
 detect_package() {
     machine=$(uname -m) || die "Cannot detect CPU"
     elf=$(hexdump -n 6 -e '6/1 "%02x"' /bin/busybox) || die "Cannot read ELF header"
     arch=$(architecture "$machine" "$elf") || die "Unsupported CPU or ELF format: $machine $elf"
     select_package "$arch" || die "Unsupported release"
+    if lr_platform "$(cat /etc/version)" "$arch" "$(sed -n 's/^board\.name=//p' /etc/board.info)"; then
+        select_lr
+    fi
     if [ "$arch" = arm64 ] && grep -qx 'board\.name=U6+' /etc/board.info; then
         compact=yes
         cli_hash=450e461633901222454b5caecff9215f582e8f99f43269e8ecfbefbf80046c0d
@@ -96,7 +112,7 @@ detect_package() {
 }
 startup_platform_supported() {
     case "$1:$2:$3" in
-        BZ.6.7.63:mipsle:U6-Lite|BZ.8.8.16:arm:U6-Enterprise|BZ.8.8.16:arm:U6-Mesh)
+        BZ.6.7.35:mips:UAP-AC-LR|BZ.6.7.63:mipsle:U6-Lite|BZ.8.8.16:arm:U6-Enterprise|BZ.8.8.16:arm:U6-Mesh)
             return 0 ;;
         *) return 1 ;;
     esac
@@ -254,7 +270,13 @@ check_space() {
     free=$(df -k /tmp | awk 'END {print $(NF-2)}')
     case $free in ''|*[!0-9]*) die "Cannot determine /tmp space" ;; esac
     required=117000
-    if [ "$compact" = yes ]; then
+    if [ "$lr" = yes ]; then
+        required=40960
+        ram=$(available_ram)
+        case $ram in ''|*[!0-9]*) die "Cannot determine available RAM" ;; esac
+        say "AC LR AP only. Free /tmp: $free KiB, available RAM: $ram KiB"
+        [ "$ram" -ge 65536 ] || die "AC LR needs 65536 KiB available RAM"
+    elif [ "$compact" = yes ]; then
         required=73728
         ram=$(available_ram)
         case $ram in ''|*[!0-9]*) die "Cannot determine available RAM" ;; esac
@@ -299,6 +321,21 @@ compact_download() (
 )
 download() {
     check_space
+    if [ "$lr" = yes ]; then
+        say "Downloading $PKG.gz"
+        curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 \
+            --max-time 240 --retry 2 --max-filesize "$size" -o "$R/package.gz" \
+            "https://github.com/mondychan/unifi-tailscale/releases/download/ac-lr-v1.106.6/$PKG.gz" ||
+            die "AC LR download failed"
+        verify "$HASH" "$R/package.gz" || die "AC LR archive SHA-256 mismatch"
+        ram=$(available_ram)
+        case $ram in ''|*[!0-9]*) die "Cannot determine available RAM" ;; esac
+        [ "$ram" -ge 53248 ] || die "Insufficient RAM for extraction"
+        gunzip -c "$R/package.gz" > "$TD" && verify "$daemon_hash" "$TD" &&
+            rm "$R/package.gz" && chmod 700 "$TD" && ln "$TD" "$TS" ||
+            die "AC LR extraction, verification or hard link failed"
+        return
+    fi
     say "Downloading $PKG.tgz"
     if [ "$compact" = yes ]; then
         compact_download || die "Compact download or extraction failed"
@@ -318,7 +355,9 @@ identity() {
     [ "$(readlink "/proc/$2/exe" 2>/dev/null)" = "$1" ] || return 1
     args=$(tr '\000' ' ' < "/proc/$2/cmdline") || return 1
     case $1 in
-        "$TD") [ "$args" = "$TD --tun=userspace-networking --state=$S/tailscaled.state --socket=$SOCK --config=$R/start.json " ] ;;
+        "$TD") expected="$TD --tun=userspace-networking --state=$state_dir/tailscaled.state --socket=$SOCK --config=$R/start.json"
+            if [ "$lr" = yes ]; then expected="$expected --no-logs-no-support"; fi
+            [ "$args" = "$expected " ] ;;
         "$DB") [ "$args" = "$DB -F -E -P $R/ssh.pid -r $KEY -p $ADDR " ] ;;
         *) return 1 ;;
     esac
@@ -469,6 +508,11 @@ sync_schedule() {
 }
 
 commit_save() {
+    if [ "$lr" = yes ]; then
+        # The AC LR cfg partition is 256 KiB. Bound the raw staging archive as well.
+        tar -cf "$work/size.tar" -C "$work/new" . || die "Cannot measure configuration"
+        [ "$(stat -c %s "$work/size.tar")" -le 163840 ] || die "AC LR configuration too large"
+    fi
     strip_job /tmp/system.cfg > "$work/check" || die "Live job conflict"
     cmp "$work/check" "$work/base" ||
         die "Configuration changed during save"
@@ -486,6 +530,12 @@ commit_save() {
 enable_service() {
     owned daemon "$TD" || die "Daemon offline"
     binaries || die "Run --install first"
+    if [ "$lr" = yes ]; then
+        say "Experimental AC LR startup. Keep LAN recovery access. Reboot recovery is unverified."
+        [ -s "$R/tailscaled.state" ] || die "Missing runtime identity"
+        cp "$R/tailscaled.state" "$S/identity.tmp" && mv "$S/identity.tmp" "$S/tailscaled.state" ||
+            die "Cannot stage AC LR identity"
+    fi
     [ -s "$S/tailscaled.state" ] || die "Missing identity"
     cli ip -4 >/dev/null || die "Connect Tailscale first"
     [ -f "$S/route" ] && [ -f "$S/policy" ] || die "Run --install to confirm routes"
@@ -565,7 +615,11 @@ install() {
     done
     [ -d /etc/persistent ] && [ ! -L /etc/persistent ] || die "Unsafe persistent storage"
     [ -x "$DB" ] && [ -s "$KEY" ] || die "Missing Dropbear or RSA host key"
-    if [ "$mode" != --service ]; then
+    if [ "$lr" = yes ]; then
+        for cmd in gunzip ln; do command -v "$cmd" >/dev/null || die "Missing $cmd"; done
+        say "Experimental AC LR: AP only, no DNS or routes. Startup requires an explicit save."
+        policy=explicit route='' dns=false routes=false
+    elif [ "$mode" != --service ]; then
         choose
         choose_preferences
     fi
@@ -588,17 +642,24 @@ install() {
         make_dir "$S"
         new_s=yes
     fi
+    if [ "$lr" = yes ] && [ ! -e "$R/tailscaled.state" ] && [ -s "$S/tailscaled.state" ]; then
+        cp "$S/tailscaled.state" "$R/tailscaled.state" || die "Cannot restore AC LR identity"
+    fi
     first_login=no
-    [ -s "$S/tailscaled.state" ] || first_login=yes
+    [ -s "$state_dir/tailscaled.state" ] || first_login=yes
     if ! owned daemon "$TD"; then
         # Start disconnected even when a prior session advertised routes.
         say '{"version":"alpha0","locked":false,"enabled":false,"acceptDNS":false,"acceptRoutes":false,"advertiseRoutes":[]}' \
             > "$R/start.json" || die "Cannot write initial preferences"
         rm -f "$SOCK" || die "Cannot clear stale socket"
-        nohup "$TD" --tun=userspace-networking --state="$S/tailscaled.state" \
-            --socket="$SOCK" --config="$R/start.json" </dev/null >/dev/null 2>&1 &
+        set -- --tun=userspace-networking --state="$state_dir/tailscaled.state" --socket="$SOCK" --config="$R/start.json"
+        if [ "$lr" = yes ]; then set -- "$@" --no-logs-no-support; fi
+        nohup "$TD" "$@" </dev/null >/dev/null 2>&1 &
         child=$!
         new_td=yes
+        if [ "$lr" = yes ]; then
+            echo 900 > "/proc/$child/oom_score_adj" || say "Warning: cannot adjust OOM priority"
+        fi
         say "$child" > "$R/daemon.pid" || die "Cannot save PID"
         i=0
         until owned daemon "$TD" && [ -S "$SOCK" ] && cli status --json >/dev/null 2>&1; do
@@ -619,10 +680,14 @@ install() {
     # Bare up preserves non-default preferences only for a known profile.
     if [ "$first_login" = yes ] || cli status --json | grep -q '"BackendState": *"NeedsLogin"'; then
         [ "$mode" != --service ] || die "Interactive login required"
-        cli up --accept-dns="$dns" --accept-routes="$routes" --advertise-routes="$route" ||
+        set -- --accept-dns="$dns" --accept-routes="$routes"
+        if [ "$lr" = no ]; then set -- "$@" --advertise-routes="$route"; fi
+        cli up "$@" ||
             die "Tailscale login failed"
     else
-        cli set --accept-dns="$dns" --accept-routes="$routes" --advertise-routes="$route" ||
+        set -- --accept-dns="$dns" --accept-routes="$routes"
+        if [ "$lr" = no ]; then set -- "$@" --advertise-routes="$route"; fi
+        cli set "$@" ||
             die "Cannot apply Tailscale preferences"
         if [ "$mode" = --service ]; then
             run_timeout 90 "$TS" --socket="$SOCK" up || die "Connection failed"
@@ -664,14 +729,15 @@ remove_installation() {
     fi
     if owned daemon "$TD"; then
         binaries || die "Invalid binaries"
-        cli set --advertise-routes= || die "Cannot withdraw routes"
+        if [ "$lr" = no ]; then cli set --advertise-routes= || die "Cannot withdraw routes"; fi
     elif pidof tailscaled >/dev/null; then
         die "Unmanaged daemon active. State may be in use"
     fi
     stop_one daemon "$TD" || die "Failed to stop daemon"
     stop_one ssh "$DB" || die "Failed to stop SSH listener"
     consistent || die "Process still running"
-    rm -rf "$R" "$S" || die "Removal failed"
+    rm -rf "$R" || die "Runtime removal failed"
+    if [ "$S" != "$R" ]; then rm -rf "$S" || die "State removal failed"; fi
     if exists "$R" || exists "$S"; then die "Files remain"; fi
     say "Managed daemon and SSH listener absent. Removed runtime, binaries, socket, PIDs, state and caches."
     say "Check your tailnet device list separately."
@@ -697,7 +763,7 @@ main() {
         0) mode=interactive ;;
         1) case $1 in
             --help) usage; return ;;
-            --version) say "unifi-tailscale 1.3.1"; return ;;
+            --version) say "unifi-tailscale 1.4.0"; return ;;
             --check|--status|--remove|--enable-startup|--service) mode=$1 ;;
             *) die "Invalid argument. See --help" ;;
            esac ;;
@@ -711,6 +777,13 @@ main() {
         command -v "$cmd" >/dev/null || die "Missing $cmd"
     done
     detect_package
+    if [ "$lr" = yes ]; then
+        [ "$mode" != --set ] && [ "$dns_arg" != true ] && [ "$routes_arg" != true ] ||
+            die "AC LR supports AP only with DNS and routes disabled"
+        state_dir=$R
+    else
+        state_dir=$S
+    fi
     if [ "$mode" = --check ]; then
         say "CPU $machine, Tailscale package $PKG"
         if startup_supported; then say "Startup supported"; else say "Startup disabled for this firmware or CPU"; fi

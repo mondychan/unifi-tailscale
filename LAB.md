@@ -65,7 +65,7 @@ Both AC models (BZ.6.8.2) reported big-endian MIPS. Their 62,788 KiB tmpfs canno
 
 The official Tailscale 1.106.6 big-endian MIPS archive checksum matched its pinned hash. On both AC Lite and AC Mesh running BZ.6.8.2, experimental binaries trimmed to their final loadable ELF segments matched local SHA-256 pins and ran `tailscale version` and `tailscaled --version`. These checks were performed one binary at a time and do not establish that a daemon can run reliably.
 
-A streaming extraction trial was attempted on both APs without starting Tailscale or creating persistent state. On both devices, extraction caused kernel out-of-memory events before both binaries were ready. Firmware processes including `hostapd`, `stahtd`, `sysmon`, and `mcad` were killed. The firmware supervisors restarted the observed services and both APs remained reachable over LAN SSH. The test harness removed its partial binaries and temporary files. No working installation resulted. Because the APs have little spare memory and this trial disrupted firmware services, compact MIPS installation remains unsupported. Do not retry unless a substantially lower-memory method is available and can be tested with a safe recovery plan.
+A streaming extraction trial was attempted on both APs without starting Tailscale or creating persistent state. On both devices, extraction caused kernel out-of-memory events before both binaries were ready. Firmware processes including `hostapd`, `stahtd`, `sysmon`, and `mcad` were killed. The firmware supervisors restarted the observed services and both APs remained reachable over LAN SSH. The test harness removed its partial binaries and temporary files. No working installation resulted. Because the APs have little spare memory and this trial disrupted firmware services, the two-file compact MIPS install remains unsupported on those two models. Do not retry unless a substantially lower-memory method is available and can be tested with a safe recovery plan.
 
 ## U6+ space check
 
@@ -98,3 +98,30 @@ With that lab-only service, three subsequent software reboots each restored the 
 The U6 Mesh, BZ.8.8.16, was manually approved for the tailnet. Browser enrollment, Tailscale ping, TCP port 2222, SSH over Tailscale and ordinary LAN SSH all worked. A second installer run retained the same address and daemon/listener PIDs. Before saving startup, the active and backup config plus all of `/etc/persistent/tailscale/` were copied off-device. `cfgmtd` readback confirmed only the expected startup schedule and service data. Two experimental software reboots restored the same IP within about 2 minutes. Killing `tailscaled` also triggered recovery by the next cron run in about 70 seconds. The final installer version was then used to replace the lab-only service. Startup enablement was repeated and correctly reported `Startup already saved` without another flash write. A third software reboot restored the same IP. Tailscale ping, port 2222, SSH over Tailscale and LAN SSH all worked. Neither ARM device advertised a subnet during these tests. The same BZ.8.8.16 schedule mechanism passed on both models. The installer supports only the exact board names and firmware versions tested.
 
 After updating the Enterprise's saved service to the final installer version, a fourth software reboot restored the same Tailscale identity and address. Ping and SSH over the tailnet and LAN SSH were verified. Repeating startup enablement on both ARM APs reported `Startup already saved` and did not write configuration again.
+
+## AC LR single binary trial
+
+UAP-AC-LR, BZ.6.7.35, QCA956x, big-endian MIPS, Linux 4.4.153. The firmware reported 125,580 KiB total RAM, 71,956 KiB available RAM and 61,916 KiB free on a 62,788 KiB tmpfs. The official two-file layout needs 117,000 KiB free during install. The earlier AC Lite and Mesh failures above remain relevant. This profile only matches the exact AC LR board, ELF architecture and firmware.
+
+### Rebuild
+
+On Linux amd64 with Go 1.27.5 and GNU gzip 1.14, run these from the repository root.
+
+```sh
+sh tests/check.sh
+sh build/ac-lr.sh /tmp/ac-lr-build
+```
+
+The build script verifies the Tailscale v1.106.6 module sum, compiles `cmd/tailscaled` with `ts_include_cli`, the omissions in `build/ac-lr.tags`, soft float and no cgo, and checks both output hashes. The release includes the gzip archive and notices. This custom build omits features including Tailscale SSH, subnet advertisement, Serve, Taildrop and the web client. SSH uses the AP's own Dropbear through userspace networking. The existing LAN SSH service stays on port 22.
+
+The gzip file is 9,071,181 bytes. The single executable is 23,396,543 bytes. The installer verifies SHA-256 before extraction and again before execution, then hard-links the CLI name to the daemon. A fresh download requires at least 40 MiB free tmpfs and 64 MiB available RAM. At least 52 MiB of RAM must remain just before extraction. These are conservative trial thresholds. GOMEMLIMIT=14MiB is a soft Go runtime target, not a process memory cap. GOGC=40, GOMAXPROCS=1 and an elevated daemon OOM score favor the firmware. Long-term memory behavior under load remains untested.
+
+### Runtime and recovery
+
+Enrollment succeeded with DNS and routes disabled. Tailscale ping via DERP and the SSH handshake on port 2222 succeeded. Available RAM after enrollment was around 42 MiB. The AP downloaded the GitHub release over HTTPS and matched the pinned digest.
+
+The AC LR has a 256 KiB cfg partition. Startup uses the existing UniFi schedule, with a second job running once per minute. The installer limits the raw staged tar to 160 KiB, checks saved versus live configuration and verifies flash readback. The saved identity is sensitive. Keep backups private. The live daemon uses a copy under `/tmp`. Re-run `--enable-startup` after identity changes. Firmware changes may disable this exact-match profile.
+
+After saving, the test stopped just the managed daemon and loopback listener, cleared the temporary runtime and ran the saved service. It fetched the package and returned with the same Tailscale address and SSH fingerprint without another login.
+
+A subsequent software reboot of the AP verified automatic startup. UniFi reconnected to its configured inform endpoint, the restored cron entry was active, and Tailscale rejoined without approval using the same address. A DERP ping and SSH host-key comparison on port 2222 succeeded. At about 166 seconds uptime the AP reported 43,708 KiB available RAM. DNS and route acceptance remained off. This was one software reboot, with no PoE power-cycle, reprovisioning or firmware upgrade test.
