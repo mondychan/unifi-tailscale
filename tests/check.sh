@@ -116,6 +116,23 @@ reject startup_platform_supported BZ.6.7.54 arm64 U6+
     run_timeout 90 true
 )
 ip() { echo "inet 192.168.82.33/24 brd 192.168.82.255"; }
+(
+    select_lr
+    choose <<EOF
+2
+y
+EOF
+    [ "$policy:$route" = bridge:192.168.82.0/24 ]
+    reject choose <<EOF
+3
+10.0.0.0/8
+y
+EOF
+    choose <<EOF
+1
+EOF
+    [ -z "$route" ]
+)
 # shellcheck disable=SC2154
 (choose; [ "$route" = 192.168.82.0/24 ]) <<EOF
 2

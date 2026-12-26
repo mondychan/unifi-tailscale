@@ -103,9 +103,9 @@ After updating the Enterprise's saved service to the final installer version, a 
 
 UAP-AC-LR, BZ.6.7.35, QCA956x, big-endian MIPS, Linux 4.4.153. The firmware reported 125,580 KiB total RAM, 71,956 KiB available RAM and 61,916 KiB free on a 62,788 KiB tmpfs. The official two-file layout needs 117,000 KiB free during install. The earlier AC Lite and Mesh failures above remain relevant. This profile only matches the exact AC LR board, ELF architecture and firmware.
 
-### Rebuild
+### Original AP-only build
 
-On Linux amd64 with Go 1.27.5 and GNU gzip 1.14, run these from the repository root.
+For the original AP-only trial, use the ac-lr-v1.106.6 tag. The current branch builds the router version. On Linux amd64 with Go 1.27.5 and GNU gzip 1.14, run these from the repository root.
 
 ```sh
 sh tests/check.sh
@@ -125,3 +125,7 @@ The AC LR has a 256 KiB cfg partition. Startup uses the existing UniFi schedule,
 After saving, the test stopped just the managed daemon and loopback listener, cleared the temporary runtime and ran the saved service. It fetched the package and returned with the same Tailscale address and SSH fingerprint without another login.
 
 A subsequent software reboot of the AP verified automatic startup. UniFi reconnected to its configured inform endpoint, the restored cron entry was active, and Tailscale rejoined without approval using the same address. A DERP ping and SSH host-key comparison on port 2222 succeeded. At about 166 seconds uptime the AP reported 43,708 KiB available RAM. DNS and route acceptance remained off. This was one software reboot, with no PoE power-cycle, reprovisioning or firmware upgrade test.
+
+### AC LR subnet router
+
+Installer 1.5.0 adds mode 2 on the same board and firmware. The build drops the ts_omit_advertiseroutes tag. The gzip file is 9,082,625 bytes and the shared executable is 23,462,079 bytes. The AP downloaded the new build and reconnected using its existing saved identity. The test confirmed the bridge prefix in live preferences, saved the bridge policy, verified configuration readback and checked the active scheduler. About 42 MiB of RAM remained available. The previous reboot test used the AP-only build. Route approval is separate from device enrollment.

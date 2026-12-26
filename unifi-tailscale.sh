@@ -88,11 +88,11 @@ lr_platform() {
 }
 select_lr() {
     lr=yes
-    PKG=tailscale-1.106.6-ac-lr-mips
+    PKG=tailscale-1.106.6-ac-lr-router
     BIN=$R TS=$R/tailscale TD=$R/tailscaled
-    size=9071181
-    HASH=d4c3fcb4ee02133ad5c384b2e474e9f37900ed120883157eee6f72632c48198a
-    daemon_hash=94fc5564ec8468dc95b19429c3ddf95d60ea088dc9faac606bbd8495074c1ef9
+    size=9082625
+    HASH=ad9ec535c726604d07fce7142d0d01e7c29fd4c361852aa5d15d943d10973d64
+    daemon_hash=d762bb25e6146e4d6bd548c94f399020fb8c9bc630b59f38f661e0c32ca4abc7
     cli_hash=$daemon_hash
     export GOMEMLIMIT=14MiB GOMAXPROCS=1 GOGC=40
 }
@@ -156,12 +156,13 @@ choose() {
     lan=$(network "$addr") || lan=
     say "1) AP only (clear advertised routes)"
     say "2) AP and br0 LAN (${addr:-unknown} -> ${lan:-unavailable})"
-    say "3) AP and another IPv4 subnet"
+    if [ "${lr:-no}" = no ]; then say "3) AP and another IPv4 subnet"; fi
     ask "Mode [1]"
     case $answer in
         ''|1) return ;;
         2) [ -n "$lan" ] || die "Need exactly one br0 IPv4 address"; route=$lan; policy=bridge ;;
-        3) ask "IPv4 network/prefix"
+        3) [ "${lr:-no}" = no ] || die "Use mode 2 for AC LR"
+           ask "IPv4 network/prefix"
            route=$(network "$answer") || die "Invalid IPv4 CIDR (prefix 1-32)"
            [ "$answer" = "$route" ] || die "Use network address $route" ;;
         *) die "Unknown mode" ;;
@@ -274,7 +275,7 @@ check_space() {
         required=40960
         ram=$(available_ram)
         case $ram in ''|*[!0-9]*) die "Cannot determine available RAM" ;; esac
-        say "AC LR AP only. Free /tmp: $free KiB, available RAM: $ram KiB"
+        say "AC LR MIPS. Free /tmp: $free KiB, available RAM: $ram KiB"
         [ "$ram" -ge 65536 ] || die "AC LR needs 65536 KiB available RAM"
     elif [ "$compact" = yes ]; then
         required=73728
@@ -325,7 +326,7 @@ download() {
         say "Downloading $PKG.gz"
         curl -q -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 20 \
             --max-time 240 --retry 2 --max-filesize "$size" -o "$R/package.gz" \
-            "https://github.com/mondychan/unifi-tailscale/releases/download/ac-lr-v1.106.6/$PKG.gz" ||
+            "https://github.com/mondychan/unifi-tailscale/releases/download/ac-lr-router-v1.106.6/$PKG.gz" ||
             die "AC LR download failed"
         verify "$HASH" "$R/package.gz" || die "AC LR archive SHA-256 mismatch"
         ram=$(available_ram)
@@ -617,8 +618,13 @@ install() {
     [ -x "$DB" ] && [ -s "$KEY" ] || die "Missing Dropbear or RSA host key"
     if [ "$lr" = yes ]; then
         for cmd in gunzip ln; do command -v "$cmd" >/dev/null || die "Missing $cmd"; done
-        say "Experimental AC LR: AP only, no DNS or routes. Startup requires an explicit save."
-        policy=explicit route='' dns=false routes=false
+        say "Experimental AC LR: DNS and incoming routes disabled. Startup requires an explicit save."
+        dns=false routes=false
+        if [ "$mode" != --service ]; then choose; fi
+        if [ -n "$route" ]; then
+            [ "$policy" = bridge ] && [ "$(network "$(bridge)")" = "$route" ] ||
+                die "AC LR only supports the current br0 network"
+        fi
     elif [ "$mode" != --service ]; then
         choose
         choose_preferences
@@ -681,12 +687,12 @@ install() {
     if [ "$first_login" = yes ] || cli status --json | grep -q '"BackendState": *"NeedsLogin"'; then
         [ "$mode" != --service ] || die "Interactive login required"
         set -- --accept-dns="$dns" --accept-routes="$routes"
-        if [ "$lr" = no ]; then set -- "$@" --advertise-routes="$route"; fi
+        set -- "$@" --advertise-routes="$route"
         cli up "$@" ||
             die "Tailscale login failed"
     else
         set -- --accept-dns="$dns" --accept-routes="$routes"
-        if [ "$lr" = no ]; then set -- "$@" --advertise-routes="$route"; fi
+        set -- "$@" --advertise-routes="$route"
         cli set "$@" ||
             die "Cannot apply Tailscale preferences"
         if [ "$mode" = --service ]; then
@@ -729,7 +735,7 @@ remove_installation() {
     fi
     if owned daemon "$TD"; then
         binaries || die "Invalid binaries"
-        if [ "$lr" = no ]; then cli set --advertise-routes= || die "Cannot withdraw routes"; fi
+        cli set --advertise-routes= || die "Cannot withdraw routes"
     elif pidof tailscaled >/dev/null; then
         die "Unmanaged daemon active. State may be in use"
     fi
@@ -763,7 +769,7 @@ main() {
         0) mode=interactive ;;
         1) case $1 in
             --help) usage; return ;;
-            --version) say "unifi-tailscale 1.4.0"; return ;;
+            --version) say "unifi-tailscale 1.5.0"; return ;;
             --check|--status|--remove|--enable-startup|--service) mode=$1 ;;
             *) die "Invalid argument. See --help" ;;
            esac ;;
@@ -779,7 +785,7 @@ main() {
     detect_package
     if [ "$lr" = yes ]; then
         [ "$mode" != --set ] && [ "$dns_arg" != true ] && [ "$routes_arg" != true ] ||
-            die "AC LR supports AP only with DNS and routes disabled"
+            die "AC LR keeps DNS and incoming routes disabled"
         state_dir=$R
     else
         state_dir=$S

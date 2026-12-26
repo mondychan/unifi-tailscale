@@ -4,7 +4,7 @@ Install Tailscale on supported UniFi access points and reach the AP through SSH 
 
 **Tested with automatic startup** on UniFi AC LR (UAP-AC-LR), U6-Lite, U6 Enterprise and U6 Mesh. U6 LR and U6+ support temporary installs. Check the [firmware table](#tested-cpu-variants) first.
 
-**[UniFi AC LR installation](#ac-lr)** uses one compact MIPS executable. AP-only access and automatic reconnection after one software reboot were verified on BZ.6.7.35.
+**[UniFi AC LR installation](#ac-lr)** uses one compact MIPS executable. Choose AP-only access or share the attached LAN through Tailscale. Automatic reconnection was tested in AP-only mode on BZ.6.7.35.
 
 ## Quick start
 
@@ -14,7 +14,7 @@ Change any factory SSH password before enabling remote access. Run this on the A
 f=$(mktemp /tmp/unifi-tailscale.XXXXXX) && curl -q -fsSL --proto '=https' https://raw.githubusercontent.com/mondychan/unifi-tailscale/main/unifi-tailscale.sh -o "$f" && sh "$f"
 ```
 
-On UAP-AC-LR BZ.6.7.35 the script automatically selects [experimental AP-only mode](#ac-lr). On other supported models choose AP only, AP plus the detected `br0` LAN, or a manually entered subnet. The subnet is shown and confirmed before advertising.
+On UAP-AC-LR BZ.6.7.35 the script selects the [experimental compact build](#ac-lr). On other supported models choose AP only, AP plus the detected `br0` LAN, or a manually entered subnet. The subnet is shown and confirmed before advertising.
 
 During first enrollment, open the private Tailscale login URL in a browser and approve the device. Later starts reuse the saved identity.
 
@@ -33,10 +33,16 @@ sh "$f" --enable-startup
 ```
 
 - Allow 40 MiB free in `/tmp` and 64 MiB of available RAM. Check with `df -k /tmp` and `grep MemAvailable /proc/meminfo`. Never force the full two-file package onto this AP.
-- Only AP access via port 2222 is supported. Subnet advertisement, DNS changes, incoming routes and `--set` are disabled for this profile.
-- Without the explicit save, reboot loses the runtime identity. With startup saved, the UniFi scheduler can download the [pinned build](https://github.com/mondychan/unifi-tailscale/releases/tag/ac-lr-v1.106.6) over HTTPS and reuse the saved identity. The schedule takes effect on reboot. GitHub release downloads, DNS and correct time must be available. Allow several minutes. One software reboot restored access without another login. PoE power cycling remains untested.
+- Mode 1 keeps access on the AP. Mode 2 advertises the IPv4 network detected on `br0`. Verify the displayed network and confirm. Manual subnets, DNS changes, incoming routes and `--set` are disabled for this profile.
+- In [Tailscale Machines](https://login.tailscale.com/admin/machines), open **Edit route settings** on the AP, approve the exact LAN prefix and save. Check tailnet access rules and enable route acceptance on the connecting client. Test a known LAN host from outside the site. A Tailscale ping to the AP alone only tests the AP link.
+- Run `--enable-startup` after changing mode. The service checks the saved LAN against the current bridge before advertising it. If the LAN changed, run the installer again and confirm the new prefix.
+- Without the explicit save, reboot loses the runtime identity. With startup saved, the UniFi scheduler can download the [pinned build](https://github.com/mondychan/unifi-tailscale/releases/tag/ac-lr-router-v1.106.6) over HTTPS and reuse the saved identity. The schedule takes effect on reboot. GitHub release downloads, DNS and correct time must be available. Allow several minutes. One software reboot restored access without another login. PoE power cycling remains untested.
 - Check after startup with `sh /etc/persistent/tailscale/service.sh --status`. If offline, check free memory, time, connectivity, key expiry and the saved schedule from LAN or UniFi before retrying. Re-save startup after reauthentication. Avoid reboot testing without a recovery path.
 - See [measurements and build instructions](LAB.md#ac-lr-single-binary-trial). The package is an unofficial build from Tailscale source.
+
+### Upgrading from AC LR 1.4.0
+
+Use LAN SSH or the controller terminal. The old AP-only binary has different checksums. Before replacing it, use the saved 1.4.0 service script to remove the old install interactively. This removes its node identity and saved startup. Decline the reboot prompt. Install the new version, enroll the replacement node, approve the route and save startup again. Retire the obsolete node after verifying access. Avoid this procedure if Tailscale is your only way back in.
 
 ## DNS and incoming routes
 
@@ -99,7 +105,7 @@ Startup persistence is tested on UAP-AC-LR BZ.6.7.35, U6-Lite BZ.6.7.63 and U6 E
 | U6+ | BZ.6.7.54 | ARM64 | Compact install, fresh browser enrollment, Tailscale ping and SSH tested. Startup disabled |
 | U6 Enterprise | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
 | U6 Mesh | BZ.8.8.16 | ARMv7 | Browser enrollment, Tailscale, SSH and startup tested across three software reboots |
-| UAP-AC-LR | BZ.6.7.35 | MIPS single binary | AP only, enrollment, ping, SSH handshake and automatic startup verified through one software reboot |
+| UAP-AC-LR | BZ.6.7.35 | MIPS single binary | AP-only reboot tested. Mode 2 advertises the attached LAN |
 | UAP-AC-Lite, UAP-AC-Mesh | BZ.6.8.2 | Big-endian MIPS | Compact binaries run individually, but extracting both triggered out-of-memory kills. Install is unsupported |
 
 The AC LR has experimental startup support on the exact firmware shown. Startup remains disabled on other unverified combinations.
