@@ -84,7 +84,10 @@ select_package() {
     TD=$BIN/tailscaled
 }
 lr_platform() {
-    [ "$1:$2:$3" = "BZ.6.7.35:mips:UAP-AC-LR" ]
+    case "$1:$2:$3" in
+        BZ.6.7.35:mips:UAP-AC-LR|BZ.6.8.2:mips:UAP-AC-LR) return 0 ;;
+        *) return 1 ;;
+    esac
 }
 select_lr() {
     lr=yes
@@ -111,8 +114,9 @@ detect_package() {
     fi
 }
 startup_platform_supported() {
+    lr_platform "$1" "$2" "$3" && return 0
     case "$1:$2:$3" in
-        BZ.6.7.35:mips:UAP-AC-LR|BZ.6.7.63:mipsle:U6-Lite|BZ.8.8.16:arm:U6-Enterprise|BZ.8.8.16:arm:U6-Mesh)
+        BZ.6.7.63:mipsle:U6-Lite|BZ.8.8.16:arm:U6-Enterprise|BZ.8.8.16:arm:U6-Mesh)
             return 0 ;;
         *) return 1 ;;
     esac
@@ -769,7 +773,7 @@ main() {
         0) mode=interactive ;;
         1) case $1 in
             --help) usage; return ;;
-            --version) say "unifi-tailscale 1.5.0"; return ;;
+            --version) say "unifi-tailscale 1.5.1"; return ;;
             --check|--status|--remove|--enable-startup|--service) mode=$1 ;;
             *) die "Invalid argument. See --help" ;;
            esac ;;

@@ -36,6 +36,12 @@ done
 reject select_package unknown
 (
     lr_platform BZ.6.7.35 mips UAP-AC-LR
+    lr_platform BZ.6.8.2 mips UAP-AC-LR
+    startup_platform_supported BZ.6.8.2 mips UAP-AC-LR
+    reject startup_platform_supported BZ.6.8.2 mips UAP-AC-Lite
+    reject lr_platform BZ.6.8.2 mips UAP-AC-Mesh
+    reject lr_platform BZ.6.8.2 mipsle UAP-AC-LR
+    reject lr_platform BZ.6.8.3 mips UAP-AC-LR
     reject lr_platform BZ.6.7.35 mips UAP-AC-Lite
     reject lr_platform BZ.6.7.35 mipsle UAP-AC-LR
     reject lr_platform BZ.6.7.36 mips UAP-AC-LR

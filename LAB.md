@@ -129,3 +129,9 @@ A subsequent software reboot of the AP verified automatic startup. UniFi reconne
 ### AC LR subnet router
 
 Installer 1.5.0 adds mode 2 on the same board and firmware. The build drops the ts_omit_advertiseroutes tag. The gzip file is 9,082,625 bytes and the shared executable is 23,462,079 bytes. The AP downloaded the new build and reconnected using its existing saved identity. The test confirmed the bridge prefix in live preferences, saved the bridge policy, verified configuration readback and checked the active scheduler. About 42 MiB of RAM remained available. The previous reboot test used the AP-only build. Route approval is separate from device enrollment.
+
+### AC LR firmware upgrade recovery
+
+On BZ.6.7.35, a subsequent software reboot with routing enabled restored the approved bridge route. A ping to the LAN gateway via the AP succeeded without another login.
+
+After an overnight upgrade to BZ.6.8.2, the state, preferences, route and service script remained under /etc/persistent/tailscale. The second cron job was absent from both saved and live configuration. The old installer rejected startup and requested 117,000 KiB for the generic MIPS package. Version 1.5.1 shares one exact platform check between package selection and startup. The existing compact router build restored the original node and LAN access. Flash readback succeeded. The live crontab was refreshed separately to avoid interrupting Wi-Fi. A complete reboot on BZ.6.8.2 remains untested.
